@@ -1,40 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { parseExam, questionStats, summary, parseHistoryCsv, extractQuestion } from "@/lib/med/analysis";
+import * as XLSX from "xlsx";
+import { readFileSync, existsSync } from "node:fs";
+import { buildExam, parseGabarito, parseProva, questionStats } from "@/lib/med/analysis";
 
-const raw = {
-  year: 2026, areaQuestions: { Pediatria: [1, 2], Cirurgia: [3] }, gabarito: ["A", "B", "C"],
-  students: [
-    { id: "1", name: "Ana", cpf: "000", email: "a@x", period: "8", attended: true, answers: ["A", "C", "C"] },
-    { id: "2", name: "Bia", period: "9", attended: true, answers: ["B", "C", "C"] },
-    { id: "3", name: "Caio", period: "9", attended: false, answers: [] },
-  ],
-};
+const rows = [
+  [null, null, null, null, "GABARITO", "A", "B", "C", "D"],
+  ["INSCRIÇÃO:", "NOME:", "CPF:", "E-MAIL:", "PERÍODO:", "r1:", "r2:", "r3:", "r4:", "Cirurgia:", "Pediatria:"],
+  ["123456", "Ana Silva", "111", "a@x", 5, "A", "B", "D", "D", 1, 1],
+  ["123457", "Bia Souza", "222", "b@x", 5, "A", "C", "D", "D", 1, 0],
+  ["123458", "Caio Lima", "333", "c@x", 6, "B", "C", "D", "A", 0, 0],
+];
 
-describe("análise da prova", () => {
-  it("descarta cpf e email", () => {
-    const s = parseExam(raw).students[0] as Record<string, unknown>;
-    expect(s["cpf"]).toBeUndefined();
-    expect(s["email"]).toBeUndefined();
+describe("planilhas de prova", () => {
+  it("descarta nome, CPF e e-mail e anonimiza o estudante", () => {
+    const p = parseProva(rows, "2026");
+    expect(p.discarded).toEqual(["NOME:", "CPF:", "E-MAIL:"]);
+    expect(JSON.stringify(p)).not.toContain("Ana Silva");
+    expect(JSON.stringify(p)).not.toContain("123456");
+    expect(p.students[0]!.label).toBe("Estudante #001");
+    expect(p.students[0]!.masked).toBe("•••456");
   });
-  it("converte índices 1-based de areaQuestions", () => {
-    expect(parseExam(raw).areaQuestions["Pediatria"]).toEqual([0, 1]);
+  it("usa o gabarito embutido e calcula erro e distrator", () => {
+    const e = buildExam(parseProva(rows, "2026"), null);
+    const q3 = questionStats(e, e.students)[2]!;
+    expect(q3.errorRate).toBe(1);
+    expect(q3.topDistractor).toBe("D");
   });
-  it("calcula taxa de erro e distrator mais marcado", () => {
-    const e = parseExam(raw);
-    const q2 = questionStats(e, e.students.filter((s) => s.attended))[1]!;
-    expect(q2.errorRate).toBe(1);
-    expect(q2.topDistractor).toBe("C");
+  it("infere a área de cada bloco de questões pelos totais", () => {
+    const e = buildExam(parseProva(rows, "2026"), null);
+    expect(e.areaQuestions["Cirurgia"]).toEqual([0, 1]);
+    expect(e.areaQuestions["Pediatria"]).toEqual([2, 3]);
   });
-  it("resume inscritos e presentes por período", () => {
-    const s = summary(parseExam(raw), "9");
-    expect(s.enrolled).toBe(2);
-    expect(s.present).toBe(1);
+  it("lê a letra correta do gabarito comentado", () => {
+    const g = parseGabarito([["Questão", "Correta", "Gabarito"], [1, "B) Delirium misto.", "coment"]]);
+    expect(g[0]).toMatchObject({ n: 1, letter: "B" });
   });
-  it("lê CSV com ; e matrícula", () => {
-    const h = parseHistoryCsv("MATRICULA;CODIGO;NOME;AREA;ANOSEM;NOTA\n1;MED01;Pediatria I;Pediatria;2024/1;7,5");
-    expect(h["1"]?.[0]?.nota).toBe(7.5);
-  });
-  it("extrai enunciado numerado", () => {
-    expect(extractQuestion("QUESTÃO 1\nfoo\nQUESTÃO 2\nbar", 2)).toBe("bar");
+  const real = "/mnt/user-uploads/projects/b09eb6d3-1e33-57db-8d44-5f548d5c8271/dados-prova-2024.xlsx";
+  it.skipIf(!existsSync(real))("processa a planilha real de 2024", () => {
+    const wb = XLSX.read(readFileSync(real));
+    const r = XLSX.utils.sheet_to_json<never[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: null });
+    const e = buildExam(parseProva(r, "2024"), null);
+    expect(e.gabarito.length).toBe(120);
+    expect(e.areaQuestions["Cirurgia"]).toEqual(Array.from({ length: 20 }, (_, i) => i));
   });
 });

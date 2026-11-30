@@ -1,114 +1,138 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useMed } from "@/lib/med/store";
-import { areaPerformance, filterStudents, periods, questionStats, summary } from "@/lib/med/analysis";
+import { areaPerformance, filterStudents, periods, questionStats, score, summary } from "@/lib/med/analysis";
 import { EmptyState } from "@/components/med/EmptyState";
-import { PeriodSelect, pct } from "@/components/med/PeriodSelect";
+import { FilterSelect, pct, periodLabel } from "@/components/med/PeriodSelect";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "MedAnalytics · Dashboard do Coordenador" },
-      { name: "description", content: "Desempenho por grande área e ranking de questões críticas da prova." },
-      { property: "og:title", content: "MedAnalytics · Dashboard do Coordenador" },
-      { property: "og:description", content: "Desempenho por grande área e ranking de questões críticas da prova." },
+      { title: "MedAnalytics · Painel do Coordenador" },
+      { name: "description", content: "Evolução 2024–2026 por grande área e período, e ranking das questões mais erradas." },
+      { property: "og:title", content: "MedAnalytics · Painel do Coordenador" },
+      { property: "og:description", content: "Evolução 2024–2026 por grande área e período, e ranking das questões mais erradas." },
     ],
   }),
   component: Dashboard,
 });
 
-function Dashboard() {
-  const { exam } = useMed();
-  const [period, setPeriod] = useState("all");
-  const data = useMemo(() => {
-    if (!exam) return null;
-    const ss = filterStudents(exam, period);
-    return {
-      sum: summary(exam, period),
-      areas: areaPerformance(exam, ss),
-      qs: questionStats(exam, ss).sort((a, b) => b.errorRate - a.errorRate),
-    };
-  }, [exam, period]);
+const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--primary)", "var(--warning)"];
+const tick = { fontSize: 12, fill: "var(--muted-foreground)" };
 
-  if (!exam || !data) return <EmptyState text="Carregue uma prova (JSON) para ver o dashboard." />;
-  const { sum, areas, qs } = data;
+function Dashboard() {
+  const { examList } = useMed();
+  const [year, setYear] = useState<string>("");
+  const [period, setPeriod] = useState("all");
+  const [area, setArea] = useState("all");
+  const exam = examList.find((e) => e.year === year) ?? examList[examList.length - 1];
+  const allPeriods = periods(examList);
+
+  const evolution = useMemo(() => {
+    const areas = [...new Set(examList.flatMap((e) => Object.keys(e.areaQuestions)))];
+    const byArea = examList.map((e) => {
+      const row: Record<string, string | number> = { year: e.year };
+      for (const a of areaPerformance(e, filterStudents(e, period))) row[a.area] = +(a.pct * 100).toFixed(1);
+      return row;
+    });
+    const byPeriod = allPeriods.map((p) => {
+      const row: Record<string, string | number> = { period: periodLabel(p) };
+      for (const e of examList) {
+        const ss = filterStudents(e, p);
+        if (ss.length) row[e.year] = +((ss.reduce((a, s) => a + score(e, s).correct, 0) / ss.length / e.gabarito.length) * 100).toFixed(1);
+      }
+      return row;
+    });
+    return { areas, byArea, byPeriod };
+  }, [examList, period, allPeriods.join()]);
+
+  const qs = useMemo(() => {
+    if (!exam) return [];
+    return questionStats(exam, filterStudents(exam, period)).filter((q) => area === "all" || q.area === area).sort((a, b) => b.errorRate - a.errorRate);
+  }, [exam, period, area]);
+
+  if (!exam) return <EmptyState text="Importe ao menos uma edição (dados-prova + gabarito) para ver o painel." />;
+  const sum = summary(exam, period);
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm uppercase tracking-wider text-muted-foreground">Prova {exam.year}</p>
-          <h1 className="text-3xl font-semibold">Dashboard Executivo</h1>
+          <p className="text-sm uppercase tracking-wider text-muted-foreground">Edições {examList.map((e) => e.year).join(" · ")}</p>
+          <h1 className="text-3xl font-semibold">Painel do Coordenador</h1>
         </div>
-        <PeriodSelect value={period} onChange={setPeriod} options={periods(exam)} />
+        <FilterSelect value={period} onChange={setPeriod} options={allPeriods} all="Todos os períodos" fmt={periodLabel} />
       </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Total de inscritos" value={sum.enrolled} />
-        <Stat label="Presentes" value={sum.present} />
-        <Stat label="Média geral" value={`${sum.mean.toFixed(1)} / ${exam.gabarito.length}`} />
-        <Stat label="Aproveitamento" value={pct(sum.pct)} />
-      </div>
-      <section className="rounded-lg border bg-card p-6">
-        <h2 className="mb-4 text-lg font-semibold">Desempenho por grande área</h2>
-        <div className="h-72">
-          <ResponsiveContainer>
-            <BarChart data={areas.map((a) => ({ ...a, v: +(a.pct * 100).toFixed(1) }))}>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-lg border bg-card p-6">
+          <h2 className="mb-4 text-lg font-semibold">Evolução por grande área</h2>
+          <div className="h-72"><ResponsiveContainer>
+            <LineChart data={evolution.byArea}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="area" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} interval={0} />
-              <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
-              <Tooltip formatter={(v) => [`${v}%`, "Acerto"]} contentStyle={{ borderRadius: 8, border: "1px solid var(--border)" }} />
-              <Bar dataKey="v" radius={[4, 4, 0, 0]}>
-                {areas.map((a) => <Cell key={a.area} fill={a.pct < 0.5 ? "var(--chart-3)" : a.pct < 0.65 ? "var(--chart-2)" : "var(--chart-1)"} />)}
-              </Bar>
+              <XAxis dataKey="year" tick={tick} /><YAxis domain={[0, 100]} unit="%" tick={tick} />
+              <Tooltip formatter={(v) => `${v}%`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+              {evolution.areas.map((a, i) => <Line key={a} dataKey={a} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={{ r: 4 }} />)}
+            </LineChart>
+          </ResponsiveContainer></div>
+        </section>
+        <section className="rounded-lg border bg-card p-6">
+          <h2 className="mb-4 text-lg font-semibold">Aproveitamento por período do curso</h2>
+          <div className="h-72"><ResponsiveContainer>
+            <BarChart data={evolution.byPeriod}>
+              <CartesianGrid vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="period" tick={tick} /><YAxis domain={[0, 100]} unit="%" tick={tick} />
+              <Tooltip formatter={(v) => `${v}%`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+              {examList.map((e, i) => <Bar key={e.year} dataKey={e.year} fill={COLORS[i % COLORS.length]} radius={[3, 3, 0, 0]} />)}
             </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
+          </ResponsiveContainer></div>
+        </section>
+      </div>
+
       <section className="rounded-lg border bg-card">
-        <div className="flex items-center justify-between p-6 pb-3">
-          <h2 className="text-lg font-semibold">Ranking de questões críticas</h2>
-          <span className="text-xs text-muted-foreground">Clique para cruzar com a matriz</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-3">
+          <h2 className="text-lg font-semibold">Ranking das questões mais erradas</h2>
+          <div className="flex flex-wrap gap-2">
+            <FilterSelect value={exam.year} onChange={setYear} options={examList.map((e) => e.year)} fmt={(y) => `Edição ${y}`} />
+            <FilterSelect value={area} onChange={setArea} options={Object.keys(exam.areaQuestions)} all="Todas as áreas" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-4 px-6 pb-4 lg:grid-cols-4">
+          <Stat label="Inscritos" value={sum.enrolled} />
+          <Stat label="Presentes" value={sum.present} />
+          <Stat label="Média de acertos" value={`${sum.mean.toFixed(1)} / ${exam.gabarito.length}`} />
+          <Stat label="Aproveitamento" value={pct(sum.pct)} />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr><th className="px-6 py-2">Questão</th><th className="px-3 py-2">Área</th><th className="px-3 py-2">% erro</th><th className="px-3 py-2">Gabarito</th><th className="px-3 py-2">Distrator principal</th><th className="px-3 py-2">Distribuição</th></tr>
+              <tr><th className="px-6 py-2">Questão</th><th className="px-3 py-2">Área</th><th className="px-3 py-2">% erro</th><th className="px-3 py-2">Discriminação</th><th className="px-3 py-2">Gabarito</th><th className="px-3 py-2">Distrator principal</th></tr>
             </thead>
             <tbody>
-              {qs.slice(0, 20).map((q) => (
+              {qs.slice(0, 25).map((q) => (
                 <tr key={q.index} className="border-t transition-colors hover:bg-secondary">
-                  <td className="px-6 py-2.5 font-medium"><Link to="/analise" search={{ q: q.number }} className="text-primary underline-offset-2 hover:underline">Q{q.number}</Link></td>
+                  <td className="px-6 py-2.5 font-medium"><Link to="/analise" search={{ ano: exam.year, q: q.number }} className="text-primary underline-offset-2 hover:underline">Q{q.number}</Link></td>
                   <td className="px-3">{q.area}</td>
                   <td className="px-3"><span className={q.errorRate >= 0.6 ? "font-semibold text-destructive" : ""}>{pct(q.errorRate)}</span></td>
+                  <td className="px-3"><span className={q.discrimination < 0.2 ? "text-warning" : ""}>{q.discrimination.toFixed(2)}</span></td>
                   <td className="px-3"><span className="rounded bg-secondary px-2 py-0.5 font-mono text-secondary-foreground">{q.gabarito}</span></td>
-                  <td className="px-3">{q.topDistractor ? <><span className="rounded bg-accent px-2 py-0.5 font-mono text-accent-foreground">{q.topDistractor}</span> <span className="text-muted-foreground">{q.answered ? pct(q.topDistractorCount / q.answered) : ""}</span></> : "—"}</td>
-                  <td className="px-3"><Dist d={q.distribution} gab={q.gabarito} total={q.answered} /></td>
+                  <td className="px-3">{q.topDistractor ? <><span className="rounded bg-accent px-2 py-0.5 font-mono text-accent-foreground">{q.topDistractor}</span> <span className="text-muted-foreground">{pct(q.topDistractorCount / Math.max(q.answered, 1))}</span></> : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="px-6 py-3 text-xs text-muted-foreground">Discriminação = acerto dos 27% melhores − acerto dos 27% piores (abaixo de 0,20 indica questão pouco discriminativa).</p>
       </section>
-    </div>
-  );
-}
-
-export function Dist({ d, gab, total }: { d: Record<string, number>; gab: string; total: number }) {
-  return (
-    <div className="flex h-2.5 w-40 overflow-hidden rounded-full bg-muted">
-      {Object.entries(d).sort().map(([k, v]) => (
-        <div key={k} title={`${k}: ${v}`} style={{ width: `${(v / Math.max(total, 1)) * 100}%` }}
-          className={k === gab ? "bg-success" : k === "Branco" ? "bg-border" : "bg-chart-3 opacity-70 even:opacity-40"} />
-      ))}
     </div>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-lg border bg-card p-5">
+    <div className="rounded-lg border bg-background p-4">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-2 font-display text-3xl font-semibold">{value}</p>
+      <p className="mt-1 font-display text-2xl font-semibold">{value}</p>
     </div>
   );
 }

@@ -1,29 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileJson, GraduationCap, BookOpen, Trash2, ShieldCheck } from "lucide-react";
+import { FileSpreadsheet, BookOpen, Trash2, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMed } from "@/lib/med/store";
-import { parseExam, parseHistoryCsv, parseHistoryJson } from "@/lib/med/analysis";
-import { readDocText, readText } from "@/lib/med/files";
+import { buildExam, parseGabarito, parseProva } from "@/lib/med/analysis";
+import { readDocText, readSheet } from "@/lib/med/files";
 
 export const Route = createFileRoute("/upload")({
   head: () => ({
     meta: [
-      { title: "Central de Upload · MedAnalytics" },
-      { name: "description", content: "Envie provas, históricos curriculares, cadernos de prova e ementas." },
-      { property: "og:title", content: "Central de Upload · MedAnalytics" },
-      { property: "og:description", content: "Envie provas, históricos curriculares, cadernos de prova e ementas." },
+      { title: "Importar provas · MedAnalytics" },
+      { name: "description", content: "Importe por ano a planilha de respostas e o gabarito, além de ementas e caderno de questões." },
+      { property: "og:title", content: "Importar provas · MedAnalytics" },
+      { property: "og:description", content: "Importe por ano a planilha de respostas e o gabarito, além de ementas e caderno de questões." },
     ],
   }),
   component: UploadPage,
 });
 
-function Drop({ accept, multiple, onFiles, children }: { accept: string; multiple?: boolean; onFiles: (f: File[]) => Promise<void>; children: ReactNode }) {
+const YEARS = ["2024", "2025", "2026"];
+const SHEET = ".xlsx,.xls,.csv";
+
+function FilePick({ accept, multiple, label, file, onFiles }: { accept: string; multiple?: boolean; label: string; file?: string | undefined; onFiles: (f: File[]) => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
-    <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-border bg-muted p-6 text-center text-sm text-muted-foreground transition-colors hover:border-primary hover:text-foreground">
-      {busy ? "Processando…" : children}
+    <label className={`flex cursor-pointer items-center gap-3 rounded-md border-2 border-dashed p-4 text-sm transition-colors hover:border-primary ${file ? "border-success bg-secondary" : "border-border bg-muted text-muted-foreground"}`}>
+      {file ? <CheckCircle2 className="h-5 w-5 shrink-0 text-success" /> : <FileSpreadsheet className="h-5 w-5 shrink-0" />}
+      <span className="truncate">{busy ? "Lendo…" : file ?? label}</span>
       <input type="file" className="sr-only" accept={accept} multiple={multiple}
         onChange={async (e) => {
           const files = [...(e.target.files ?? [])]; e.target.value = "";
@@ -35,75 +39,87 @@ function Drop({ accept, multiple, onFiles, children }: { accept: string; multipl
   );
 }
 
-function Panel({ icon, title, desc, children }: { icon: ReactNode; title: string; desc: string; children: ReactNode }) {
-  return (
-    <section className="rounded-lg border bg-card p-6">
-      <div className="flex items-center gap-3">
-        <div className="rounded-md bg-secondary p-2 text-primary">{icon}</div>
-        <h2 className="text-lg font-semibold">{title}</h2>
-      </div>
-      <p className="mt-2 text-sm text-muted-foreground">{desc}</p>
-      {children}
-    </section>
-  );
-}
-
 function UploadPage() {
-  const { exam, setExam, history, setHistory, docs, addDoc, removeDoc } = useMed();
+  const { exams, setExam, removeExam, docs, addDoc, removeDoc } = useMed();
+  const [year, setYear] = useState("2026");
+  const [prova, setProva] = useState<File | null>(null);
+  const [gab, setGab] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const process = async () => {
+    if (!prova) return;
+    setBusy(true);
+    try {
+      const p = parseProva(await readSheet(prova), year);
+      const g = gab ? parseGabarito(await readSheet(gab)) : null;
+      const exam = buildExam(p, g);
+      setExam(exam);
+      toast.success(`Edição ${year}: ${exam.students.length} estudantes, ${exam.gabarito.length} questões. Colunas descartadas: ${exam.discarded.join(", ") || "nenhuma"}.`);
+      setProva(null); setGab(null);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-semibold">Central de Upload e Tratamento</h1>
-        <p className="mt-1 text-muted-foreground">Os arquivos são processados no seu navegador.</p>
+        <h1 className="text-3xl font-semibold">Importador por edição</h1>
+        <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          As planilhas são lidas só neste navegador. Nome, CPF, e-mail e telefone são descartados na leitura; cada aluno vira “Estudante #001” com matrícula mascarada.
+        </p>
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel icon={<FileJson className="h-5 w-5" />} title="Prova / Simulado" desc="JSON com year, areas, areaQuestions, gabarito, students e stats.">
-          <Drop accept=".json,application/json" onFiles={async ([f]) => {
-            const e = parseExam(JSON.parse(await readText(f!)));
-            setExam(e); toast.success(`Prova ${e.year} carregada: ${e.students.length} alunos, ${e.gabarito.length} questões.`);
-          }}>Selecionar arquivo .json</Drop>
-          {exam && (
-            <div className="mt-4 flex items-center justify-between text-sm">
-              <span>Prova {exam.year} · {exam.gabarito.length} questões · {exam.students.length} alunos</span>
-              <Button size="icon" variant="ghost" onClick={() => setExam(null)} aria-label="Remover prova"><Trash2 className="h-4 w-4" /></Button>
-            </div>
-          )}
-          <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />CPF e e-mail são descartados na leitura (LGPD).</p>
-        </Panel>
-        <Panel icon={<GraduationCap className="h-5 w-5" />} title="Histórico Curricular" desc="JSON (enamed.json) ou CSV DATAPUC em Latin-1, cruzado pela matrícula.">
-          <Drop accept=".json,.csv" onFiles={async ([f]) => {
-            const h = f!.name.toLowerCase().endsWith(".csv")
-              ? parseHistoryCsv(await readText(f!, "latin1"))
-              : parseHistoryJson(JSON.parse(await readText(f!)));
-            setHistory(h);
-            const ids = new Set(exam?.students.map((s) => s.id));
-            const match = Object.keys(h).filter((k) => ids.has(k)).length;
-            toast.success(`${Object.keys(h).length} históricos carregados${exam ? ` · ${match} cruzados com a prova` : ""}.`);
-          }}>Selecionar .json ou .csv</Drop>
-          {history && (
-            <div className="mt-4 flex items-center justify-between text-sm">
-              <span>{Object.keys(history).length} alunos · {Object.values(history).reduce((a, d) => a + d.length, 0)} disciplinas</span>
-              <Button size="icon" variant="ghost" onClick={() => setHistory(null)} aria-label="Remover histórico"><Trash2 className="h-4 w-4" /></Button>
-            </div>
-          )}
-        </Panel>
-        <Panel icon={<BookOpen className="h-5 w-5" />} title="Caderno de Prova e Ementas" desc="PDF, TXT ou CSV com as questões numeradas e as ementas da matriz.">
-          {(["caderno", "ementa"] as const).map((kind) => (
-            <Drop key={kind} accept=".pdf,.txt,.csv" multiple onFiles={async (files) => {
-              for (const f of files) addDoc({ name: f.name, kind, text: (await readDocText(f)).slice(0, 400000) });
-              toast.success(`${files.length} arquivo(s) anexado(s).`);
-            }}>{kind === "caderno" ? "Anexar caderno de prova" : "Anexar ementas"}</Drop>
+      <section className="rounded-lg border bg-card p-6">
+        <h2 className="text-lg font-semibold">1. Escolha o ano/edição</h2>
+        <div className="mt-3 flex gap-2">
+          {YEARS.map((y) => (
+            <button key={y} onClick={() => setYear(y)}
+              className={`rounded-md border px-4 py-2 text-sm font-medium transition-colors ${y === year ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary"}`}>
+              {y}{exams[y] ? " ✓" : ""}
+            </button>
           ))}
-          <ul className="mt-4 space-y-1 text-sm">
-            {docs.map((d) => (
-              <li key={d.name} className="flex items-center justify-between gap-2">
-                <span className="truncate"><span className="mr-2 rounded bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{d.kind}</span>{d.name}</span>
-                <Button size="icon" variant="ghost" onClick={() => removeDoc(d.name)} aria-label="Remover"><Trash2 className="h-4 w-4" /></Button>
+        </div>
+        <h2 className="mt-6 text-lg font-semibold">2. Envie o par de planilhas</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <FilePick accept={SHEET} label={`dados-prova-${year} (.xlsx, .xls, .csv)`} file={prova?.name} onFiles={([f]) => setProva(f!)} />
+          <FilePick accept={SHEET} label={`gabarito-${year} (opcional se a planilha já traz a linha GABARITO)`} file={gab?.name} onFiles={([f]) => setGab(f!)} />
+        </div>
+        <Button className="mt-4" disabled={!prova || busy} onClick={process}>{busy ? "Processando…" : `Processar edição ${year}`}</Button>
+      </section>
+
+      {Object.keys(exams).length > 0 && (
+        <section className="rounded-lg border bg-card p-6">
+          <h2 className="text-lg font-semibold">Edições carregadas</h2>
+          <ul className="mt-3 divide-y text-sm">
+            {Object.values(exams).sort((a, b) => a.year.localeCompare(b.year)).map((e) => (
+              <li key={e.year} className="flex items-center justify-between gap-3 py-2">
+                <span><strong>{e.year}</strong> · {e.students.length} estudantes · {e.students.filter((s) => s.attended).length} presentes · {e.gabarito.length} questões · {Object.keys(e.areaQuestions).length} áreas</span>
+                <Button size="icon" variant="ghost" onClick={() => removeExam(e.year)} aria-label={`Remover ${e.year}`}><Trash2 className="h-4 w-4" /></Button>
               </li>
             ))}
           </ul>
-        </Panel>
-      </div>
+        </section>
+      )}
+
+      <section className="rounded-lg border bg-card p-6">
+        <div className="flex items-center gap-2"><BookOpen className="h-5 w-5 text-primary" /><h2 className="text-lg font-semibold">Ementas e caderno de questões (opcional)</h2></div>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {(["ementa", "caderno"] as const).map((kind) => (
+            <FilePick key={kind} accept=".pdf,.txt,.csv" multiple label={kind === "ementa" ? "Ementas das disciplinas (PDF, TXT, CSV)" : "Caderno de questões (PDF, TXT)"}
+              onFiles={async (files) => {
+                for (const f of files) addDoc({ name: f.name, kind, text: (await readDocText(f)).slice(0, 400000) });
+                toast.success(`${files.length} arquivo(s) anexado(s).`);
+              }} />
+          ))}
+        </div>
+        <ul className="mt-4 space-y-1 text-sm">
+          {docs.map((d) => (
+            <li key={d.name} className="flex items-center justify-between gap-2">
+              <span className="truncate"><span className="mr-2 rounded bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{d.kind}</span>{d.name}</span>
+              <Button size="icon" variant="ghost" onClick={() => removeDoc(d.name)} aria-label="Remover"><Trash2 className="h-4 w-4" /></Button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

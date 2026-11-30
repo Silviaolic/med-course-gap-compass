@@ -1,233 +1,217 @@
-export type Student = { id: string; name: string; period: string; attended: boolean; answers: (string | null)[] };
+export type Student = { label: string; masked: string; period: string; attended: boolean; answers: (string | null)[] };
+export type QuestionInfo = { correta: string; comentario: string; referencia: string };
 export type Exam = {
   year: string;
-  areaQuestions: Record<string, number[]>; // normalized to 0-based indices
   gabarito: string[];
+  areaQuestions: Record<string, number[]>; // 0-based indices
+  info: QuestionInfo[];
   students: Student[];
-  stats?: unknown;
+  discarded: string[]; // names of sensitive columns dropped
 };
-export type Disciplina = { codigo: string; nome: string; area: string; anoSem: string; nota: number | null };
-export type History = Record<string, Disciplina[]>; // matricula -> disciplinas
 export type TextDoc = { name: string; kind: "caderno" | "ementa"; text: string };
-
 export type QuestionStat = {
-  index: number;
-  number: number;
-  area: string;
-  gabarito: string;
-  answered: number;
-  errors: number;
-  errorRate: number;
-  distribution: Record<string, number>;
-  topDistractor: string | null;
-  topDistractorCount: number;
+  index: number; number: number; area: string; gabarito: string; answered: number; errors: number;
+  errorRate: number; discrimination: number; distribution: Record<string, number>;
+  topDistractor: string | null; topDistractorCount: number;
+};
+import type { Cell } from "./cells";
+type Rows = Cell[][];
+
+export const norm = (s: unknown) =>
+  String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[:]/g, "").trim();
+
+export const AREAS = ["Área Básica", "Clínica Médica", "Pediatria", "Cirurgia", "Ginecologia e Obstetrícia", "Saúde Coletiva", "MFC"];
+const SENSITIVE = /(cpf|e-?mail|telefone|celular|fone|whats|^nome|nome completo|rg$|endereco|nascimento)/;
+const QCOL = /^(?:r|q|questao\s*)?0*(\d{1,3})$/;
+
+function canonArea(h: string): string | null {
+  const n = norm(h);
+  for (const a of AREAS) if (norm(a) === n) return a;
+  if (n.includes("basica")) return "Área Básica";
+  if (n.includes("clinica")) return "Clínica Médica";
+  if (n.includes("pediatr")) return "Pediatria";
+  if (n.includes("cirurg")) return "Cirurgia";
+  if (n.includes("ginec") || n.includes("obstet")) return "Ginecologia e Obstetrícia";
+  if (n.includes("coletiva") || n.includes("publica")) return "Saúde Coletiva";
+  if (n === "mfc" || n.includes("familia")) return "MFC";
+  return null;
+}
+
+const letter = (v: Cell): string | null => {
+  const s = String(v ?? "").trim().toUpperCase();
+  const m = s.match(/^([A-E])(?:\)|$|\s)/);
+  return m ? m[1]! : null;
 };
 
-const norm = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-
-function toAnswers(a: unknown): (string | null)[] {
-  const arr = Array.isArray(a) ? a : typeof a === "string" ? a.split("") : [];
-  return arr.map((x) => {
-    const v = x == null ? "" : String(x).trim().toUpperCase();
-    return v && v !== "-" && v !== "*" ? v : null;
+/** Parse the "dados-prova" sheet. Sensitive columns are dropped here and never leave this function. */
+export function parseProva(rows: Rows, year: string) {
+  const hIdx = rows.findIndex((r) => r.filter((c) => QCOL.test(norm(c))).length >= 3);
+  if (hIdx < 0) throw new Error("Não encontrei as colunas de questões (Q1, r1:, 1…) na planilha de respostas.");
+  const header = rows[hIdx]!.map((c) => String(c ?? "").trim());
+  const qCols: { col: number; n: number }[] = [];
+  const areaCols: { col: number; area: string }[] = [];
+  const discarded: string[] = [];
+  let idCol = -1, periodCol = -1, attCol = -1;
+  header.forEach((h, col) => {
+    const n = norm(h);
+    const q = n.match(QCOL);
+    if (q) { qCols.push({ col, n: Number(q[1]) }); return; }
+    if (SENSITIVE.test(n)) { discarded.push(h); return; }
+    if (idCol < 0 && /(inscri|matric|^ra$|^id$)/.test(n)) idCol = col;
+    else if (periodCol < 0 && /(periodo|turma|semestre)/.test(n)) periodCol = col;
+    else if (attCol < 0 && /(compareceu|presen)/.test(n)) attCol = col;
+    else { const a = canonArea(h); if (a) areaCols.push({ col, area: a }); }
   });
+  qCols.sort((a, b) => a.n - b.n);
+  // embedded answer key row (e.g. "GABARITO" above the header)
+  let embedded: string[] | null = null;
+  for (const r of rows.slice(0, hIdx + 1))
+    if (r.some((c) => norm(c) === "gabarito")) embedded = qCols.map(({ col }) => letter(r[col]) ?? "");
+  const students: Student[] = [];
+  const areaTotals: number[][] = [];
+  for (const r of rows.slice(hIdx + 1)) {
+    if (!r.some((c) => c != null && String(c).trim() !== "")) continue;
+    const answers = qCols.map(({ col }) => letter(r[col]));
+    const att = attCol >= 0 ? !/^(nao|n|false|0|ausente)$/.test(norm(r[attCol])) : answers.some(Boolean);
+    const raw = idCol >= 0 ? String(r[idCol] ?? "") : "";
+    students.push({
+      label: `Estudante #${String(students.length + 1).padStart(3, "0")}`,
+      masked: raw ? `•••${raw.slice(-3)}` : "—",
+      period: periodCol >= 0 ? String(r[periodCol] ?? "—").trim() || "—" : "—",
+      attended: att, answers,
+    });
+    areaTotals.push(areaCols.map(({ col }) => Number(r[col]) || 0));
+  }
+  return { year, students, embedded, areaCols: areaCols.map((a) => a.area), areaTotals, discarded, nQuestions: qCols.length };
 }
 
-export function parseExam(raw: unknown): Exam {
-  const r = raw as Record<string, any>;
-  if (!r || !Array.isArray(r.gabarito) || !Array.isArray(r.students))
-    throw new Error("JSON inválido: são necessárias as chaves 'gabarito' e 'students'.");
-  const gabarito = r.gabarito.map((g: unknown) => String(g ?? "").trim().toUpperCase());
-  const aqRaw: Record<string, number[]> = r.areaQuestions ?? {};
-  const all = Object.values(aqRaw).flat().map(Number);
-  const oneBased = all.length > 0 && !all.includes(0) && Math.max(...all) >= gabarito.length;
-  const areaQuestions: Record<string, number[]> = {};
-  for (const [area, idx] of Object.entries(aqRaw))
-    areaQuestions[area] = (idx as unknown[]).map((i) => Number(i) - (oneBased ? 1 : 0));
-  // LGPD: only whitelisted fields are kept (cpf/email discarded)
-  const students: Student[] = r.students.map((s: any) => ({
-    id: String(s.id ?? s.matricula ?? ""),
-    name: String(s.name ?? s.nome ?? ""),
-    period: String(s.period ?? s.periodo ?? "—"),
-    attended: s.attended !== false && s.attended !== "false" && s.attended !== 0,
-    answers: toAnswers(s.answers),
-  }));
-  return { year: String(r.year ?? ""), areaQuestions, gabarito, students, stats: r.stats };
+/** Parse the gabarito sheet: Questão | Correta ("A) texto") | Gabarito (comentário) | Referência | [Área] */
+export function parseGabarito(rows: Rows) {
+  const hIdx = rows.findIndex((r) => r.some((c) => /^quest/.test(norm(c))) && r.some((c) => /(correta|gabarito|resposta)/.test(norm(c))));
+  if (hIdx < 0) throw new Error("Gabarito sem cabeçalho 'Questão' / 'Correta'.");
+  const h = rows[hIdx]!.map(norm);
+  const find = (re: RegExp) => h.findIndex((x) => re.test(x));
+  const qC = find(/^quest/), cC = find(/(correta|resposta)/) >= 0 ? find(/(correta|resposta)/) : find(/gabarito/);
+  const comC = h.findIndex((x, i) => i !== cC && /(gabarito|coment|justific)/.test(x));
+  const refC = find(/refer/), aC = find(/(area|tema|especialidade)/);
+  const out: { n: number; letter: string; info: QuestionInfo; area: string | null }[] = [];
+  for (const r of rows.slice(hIdx + 1)) {
+    const n = Number(String(r[qC] ?? "").replace(/\D/g, ""));
+    const l = letter(r[cC]);
+    if (!n || !l) continue;
+    out.push({ n, letter: l, area: aC >= 0 ? canonArea(String(r[aC] ?? "")) ?? (String(r[aC] ?? "").trim() || null) : null,
+      info: { correta: String(r[cC] ?? "").trim(), comentario: comC >= 0 ? String(r[comC] ?? "").trim() : "", referencia: refC >= 0 ? String(r[refC] ?? "").trim() : "" } });
+  }
+  if (!out.length) throw new Error("Nenhuma resposta encontrada no gabarito.");
+  return out;
 }
 
-export function areaOf(exam: Exam, index: number): string {
+/** Infer question→area by matching contiguous blocks with each student's per-area totals. */
+export function inferAreas(gab: string[], students: Student[], areaNames: string[], totals: number[][]) {
+  const k = areaNames.length;
+  if (!k || gab.length % k !== 0) return null;
+  const size = gab.length / k;
+  const att = students.map((s, i) => ({ s, t: totals[i]! })).filter((x) => x.s.attended).slice(0, 200);
+  const result: Record<string, number[]> = {};
+  const used = new Set<number>();
+  for (let b = 0; b < k; b++) {
+    let best = -1, bestErr = Infinity;
+    for (let a = 0; a < k; a++) {
+      if (used.has(a)) continue;
+      let err = 0;
+      for (const { s, t } of att) {
+        let c = 0;
+        for (let i = b * size; i < (b + 1) * size; i++) if (s.answers[i] === gab[i]) c++;
+        err += Math.abs(c - (t[a] ?? 0));
+      }
+      if (err < bestErr) { bestErr = err; best = a; }
+    }
+    used.add(best);
+    result[areaNames[best]!] = Array.from({ length: size }, (_, i) => b * size + i);
+  }
+  return result;
+}
+
+export function buildExam(prova: ReturnType<typeof parseProva>, gabRows: ReturnType<typeof parseGabarito> | null): Exam {
+  const n = prova.nQuestions;
+  const gabarito = Array.from({ length: n }, (_, i) => gabRows?.find((g) => g.n === i + 1)?.letter ?? prova.embedded?.[i] ?? "");
+  if (gabarito.every((g) => !g)) throw new Error("Sem gabarito: envie a planilha de gabarito.");
+  const info = Array.from({ length: n }, (_, i) => gabRows?.find((g) => g.n === i + 1)?.info ?? { correta: gabarito[i]!, comentario: "", referencia: "" });
+  let areaQuestions: Record<string, number[]> = {};
+  if (gabRows?.some((g) => g.area)) {
+    for (const g of gabRows) if (g.area) (areaQuestions[g.area] ??= []).push(g.n - 1);
+  } else {
+    const realAreas = prova.areaCols.filter((a) => a);
+    areaQuestions = inferAreas(gabarito, prova.students, realAreas, prova.areaTotals) ?? {};
+  }
+  return { year: prova.year, gabarito, areaQuestions, info, students: prova.students, discarded: prova.discarded };
+}
+
+export function areaOf(exam: Exam, index: number) {
   for (const [a, idx] of Object.entries(exam.areaQuestions)) if (idx.includes(index)) return a;
   return "Sem área";
 }
-
-export function filterStudents(exam: Exam, period: string | "all") {
+export function periods(exams: Exam[]) {
+  return [...new Set(exams.flatMap((e) => e.students.map((s) => s.period)))].sort((a, b) => a.localeCompare(b, "pt", { numeric: true }));
+}
+export function filterStudents(exam: Exam, period: string) {
   return exam.students.filter((s) => s.attended && (period === "all" || s.period === period));
 }
-
-export function periods(exam: Exam) {
-  return [...new Set(exam.students.map((s) => s.period))].sort((a, b) =>
-    a.localeCompare(b, "pt", { numeric: true }),
-  );
+export function score(exam: Exam, s: Student, idx?: number[]) {
+  const ids = idx ?? exam.gabarito.map((_, i) => i);
+  let c = 0; for (const i of ids) if (s.answers[i] === exam.gabarito[i]) c++;
+  return { correct: c, total: ids.length };
 }
 
 export function questionStats(exam: Exam, students: Student[]): QuestionStat[] {
+  const ranked = [...students].sort((a, b) => score(exam, b).correct - score(exam, a).correct);
+  const g = Math.max(1, Math.round(ranked.length * 0.27));
+  const upper = ranked.slice(0, g), lower = ranked.slice(-g);
   return exam.gabarito.map((gab, i) => {
     const distribution: Record<string, number> = {};
-    let answered = 0, errors = 0;
+    let errors = 0;
     for (const s of students) {
       const a = s.answers[i] ?? null;
-      answered++;
-      const key = a ?? "Branco";
-      distribution[key] = (distribution[key] ?? 0) + 1;
+      distribution[a ?? "Branco"] = (distribution[a ?? "Branco"] ?? 0) + 1;
       if (a !== gab) errors++;
     }
     let topDistractor: string | null = null, topDistractorCount = 0;
     for (const [k, v] of Object.entries(distribution))
       if (k !== gab && k !== "Branco" && v > topDistractorCount) { topDistractor = k; topDistractorCount = v; }
+    const p = (l: Student[]) => (l.length ? l.filter((s) => s.answers[i] === gab).length / l.length : 0);
     return {
-      index: i, number: i + 1, area: areaOf(exam, i), gabarito: gab, answered, errors,
-      errorRate: answered ? errors / answered : 0, distribution, topDistractor, topDistractorCount,
+      index: i, number: i + 1, area: areaOf(exam, i), gabarito: gab, answered: students.length, errors,
+      errorRate: students.length ? errors / students.length : 0,
+      discrimination: ranked.length >= 4 ? p(upper) - p(lower) : 0,
+      distribution, topDistractor, topDistractorCount,
     };
   });
 }
 
-export function score(exam: Exam, s: Student, indices?: number[]) {
-  const idx = indices ?? exam.gabarito.map((_, i) => i);
-  let c = 0;
-  for (const i of idx) if (s.answers[i] === exam.gabarito[i]) c++;
-  return { correct: c, total: idx.length };
-}
-
-export function summary(exam: Exam, period: string | "all") {
+export function summary(exam: Exam, period: string) {
   const enrolled = exam.students.filter((s) => period === "all" || s.period === period);
   const present = enrolled.filter((s) => s.attended);
-  const scores = present.map((s) => score(exam, s).correct);
-  const mean = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+  const mean = present.length ? present.reduce((a, s) => a + score(exam, s).correct, 0) / present.length : 0;
   return { enrolled: enrolled.length, present: present.length, mean, pct: exam.gabarito.length ? mean / exam.gabarito.length : 0 };
 }
-
 export function areaPerformance(exam: Exam, students: Student[]) {
   return Object.entries(exam.areaQuestions).map(([area, idx]) => {
     let c = 0, t = 0;
     for (const s of students) { const r = score(exam, s, idx); c += r.correct; t += r.total; }
-    return { area, pct: t ? c / t : 0, questions: idx.length };
+    return { area, pct: t ? c / t : 0 };
   });
 }
-
-export function areaMatches(discArea: string, questionArea: string) {
-  const a = norm(discArea), b = norm(questionArea);
-  if (!a || !b) return false;
-  if (a.includes(b) || b.includes(a)) return true;
-  const alias: Record<string, string[]> = {
-    "ginecologia e obstetricia": ["ginecologia", "obstetricia", "go"],
-    "saude coletiva": ["saude publica", "epidemiologia", "coletiva"],
-    mfc: ["medicina de familia", "familia e comunidade", "aps", "atencao primaria"],
-    "clinica medica": ["clinica", "medicina interna"],
-    cirurgia: ["cirurgia", "cirurgica"],
-    pediatria: ["pediatria", "neonatologia"],
-  };
-  for (const [k, v] of Object.entries(alias))
-    if ((b.includes(k) || k.includes(b)) && v.some((x) => a.includes(x))) return true;
-  return false;
-}
-
-export function crossQuestion(exam: Exam, history: History, index: number) {
-  const area = areaOf(exam, index);
-  const gab = exam.gabarito[index];
-  const present = exam.students.filter((s) => s.attended);
-  const byPeriod = periods(exam).map((p) => {
-    const ss = present.filter((s) => s.period === p);
-    const ok = ss.filter((s) => s.answers[index] === gab);
-    const grades = (list: Student[]) => {
-      const g = list.flatMap((s) => (history[s.id] ?? []).filter((d) => areaMatches(d.area, area) && d.nota != null).map((d) => d.nota as number));
-      return g.length ? g.reduce((a, b) => a + b, 0) / g.length : null;
-    };
-    return { period: p, n: ss.length, correctPct: ss.length ? ok.length / ss.length : 0, gradeCorrect: grades(ok), gradeWrong: grades(ss.filter((s) => s.answers[index] !== gab)) };
+export function periodPerformance(exam: Exam, index: number) {
+  return periods([exam]).map((p) => {
+    const ss = filterStudents(exam, p);
+    return { period: p, n: ss.length, pct: ss.length ? ss.filter((s) => s.answers[index] === exam.gabarito[index]).length / ss.length : 0 };
   }).filter((r) => r.n > 0);
-  const discMap = new Map<string, { codigo: string; nome: string; area: string; anoSem: Set<string>; notas: number[] }>();
-  for (const s of present)
-    for (const d of history[s.id] ?? [])
-      if (areaMatches(d.area, area)) {
-        const e = discMap.get(d.codigo) ?? { codigo: d.codigo, nome: d.nome, area: d.area, anoSem: new Set(), notas: [] };
-        e.anoSem.add(d.anoSem); if (d.nota != null) e.notas.push(d.nota); discMap.set(d.codigo, e);
-      }
-  const disciplinas = [...discMap.values()].map((d) => ({
-    codigo: d.codigo, nome: d.nome, area: d.area, anoSem: [...d.anoSem].sort().join(", "),
-    media: d.notas.length ? d.notas.reduce((a, b) => a + b, 0) / d.notas.length : null, n: d.notas.length,
-  }));
-  const matched = present.filter((s) => history[s.id]).length;
-  return { area, byPeriod, disciplinas, matched };
 }
 
-// ---------- History ----------
-function toNum(v: unknown): number | null {
-  if (v == null || v === "") return null;
-  const n = Number(String(v).replace(",", "."));
-  return Number.isFinite(n) ? n : null;
-}
-function toDisc(d: any): Disciplina {
-  return {
-    codigo: String(d.codigo ?? d.cod ?? d.COD_DISCIPLINA ?? ""),
-    nome: String(d.nome ?? d.disciplina ?? d.NOME_DISCIPLINA ?? ""),
-    area: String(d.area ?? d.AREA ?? ""),
-    anoSem: String(d.anoSem ?? d.ano_sem ?? d.ANOSEM ?? ""),
-    nota: toNum(d.nota ?? d.NOTA),
-  };
-}
-export function parseHistoryJson(raw: unknown): History {
-  const r = raw as any;
-  const list: any[] = Array.isArray(r) ? r : r?.students ?? r?.alunos ?? Object.values(r ?? {});
-  const out: History = {};
-  for (const a of list) {
-    const id = String(a?.matricula ?? a?.id ?? "");
-    const ds = a?.historico?.disciplinas ?? a?.disciplinas ?? [];
-    if (id && Array.isArray(ds)) out[id] = [...(out[id] ?? []), ...ds.map(toDisc)];
-  }
-  if (!Object.keys(out).length) throw new Error("Nenhum histórico encontrado (esperado matricula/id e historico.disciplinas).");
-  return out;
-}
-export function parseCsv(text: string): Record<string, string>[] {
-  const lines = text.replace(/\r/g, "").split("\n").filter((l) => l.trim());
-  if (!lines.length) return [];
-  const header = lines[0]!;
-  const sep = (header.match(/;/g)?.length ?? 0) >= (header.match(/,/g)?.length ?? 0) ? ";" : ",";
-  const split = (l: string) => {
-    const out: string[] = []; let cur = "", q = false;
-    for (const ch of l) {
-      if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ""; } else cur += ch;
-    }
-    out.push(cur); return out.map((x) => x.trim());
-  };
-  const cols = split(header);
-  return lines.slice(1).map((l) => { const v = split(l); return Object.fromEntries(cols.map((c, i) => [c, v[i] ?? ""])); });
-}
-export function parseHistoryCsv(text: string): History {
-  const rows = parseCsv(text);
-  const out: History = {};
-  for (const row of rows) {
-    const low: Record<string, string> = {};
-    for (const [k, v] of Object.entries(row)) low[norm(k).replace(/[^a-z]/g, "")] = v;
-    const id = low["matricula"] ?? low["id"] ?? low["ra"];
-    if (!id) continue;
-    (out[id] ??= []).push({
-      codigo: low["codigo"] ?? low["coddisciplina"] ?? low["cod"] ?? "",
-      nome: low["nome"] ?? low["disciplina"] ?? low["nomedisciplina"] ?? "",
-      area: low["area"] ?? "",
-      anoSem: low["anosem"] ?? low["periodoletivo"] ?? low["semestre"] ?? "",
-      nota: toNum(low["nota"] ?? low["media"]),
-    });
-  }
-  if (!Object.keys(out).length) throw new Error("CSV sem coluna de matrícula reconhecida.");
-  return out;
-}
-
-// ---------- Texts ----------
 export function extractQuestion(text: string, n: number): string | null {
   const re = new RegExp(`(?:^|\\n)\\s*(?:QUEST[ÃA]O|Quest[ãa]o)\\s*0*${n}\\b([\\s\\S]*?)(?=\\n\\s*(?:QUEST[ÃA]O|Quest[ãa]o)\\s*0*\\d+\\b|$)`);
   const m = text.match(re);
   if (m) return m[1]!.trim().slice(0, 6000);
-  const re2 = new RegExp(`(?:^|\\n)\\s*0*${n}[.)]\\s([\\s\\S]*?)(?=\\n\\s*0*${n + 1}[.)]\\s|$)`);
-  const m2 = text.match(re2);
+  const m2 = text.match(new RegExp(`(?:^|\\n)\\s*0*${n}[.)]\\s([\\s\\S]*?)(?=\\n\\s*0*${n + 1}[.)]\\s|$)`));
   return m2 ? m2[1]!.trim().slice(0, 6000) : null;
 }
