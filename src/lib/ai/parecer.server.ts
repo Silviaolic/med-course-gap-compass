@@ -18,9 +18,9 @@ export async function handleParecer(request: Request) {
     fetch: runIdFetch.fetch,
   });
   const instructions = `Você é um especialista em educação médica e avaliação (ENAMED/ENADE). Escreva em português do Brasil, em Markdown, um parecer pedagógico objetivo com EXATAMENTE 3 seções com estes títulos:
-## 1. O que a questão exige e por que o distrator confundiu
-## 2. Disciplinas e períodos da matriz que abordam o conteúdo
-## 3. Recomendações práticas de intervenção docente
+## 1. Competência clínica/teórica exigida e por que o distrator confundiu
+## 2. Disciplinas e períodos da ementa que abordam o conteúdo
+## 3. Sugestão prática de intervenção pedagógica
 Baseie-se apenas nos dados fornecidos; se o enunciado ou as ementas estiverem ausentes, diga isso explicitamente e indique a limitação. Use listas curtas.`;
   const result = streamText({
     model: provider.responses("openai/gpt-6-astra"),

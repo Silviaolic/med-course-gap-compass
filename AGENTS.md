@@ -28,3 +28,4 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+- Student spreadsheets are parsed and anonymized client-side (src/lib/med); only aggregated stats go to /api/parecer — LGPD requirement.
