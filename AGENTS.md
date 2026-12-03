@@ -29,3 +29,4 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 - Student spreadsheets are parsed and anonymized client-side (src/lib/med); only aggregated stats go to /api/parecer — LGPD requirement.
+- Question documents are keyed by kind, filename and exam year through src/lib/med/documents.ts; analysis selects the exact year and excludes legacy unassigned books to prevent cross-edition question mixing.

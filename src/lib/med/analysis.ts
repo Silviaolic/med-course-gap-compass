@@ -8,7 +8,7 @@ export type Exam = {
   students: Student[];
   discarded: string[]; // names of sensitive columns dropped
 };
-export type TextDoc = { name: string; kind: "caderno" | "ementa"; text: string };
+export type TextDoc = { name: string; kind: "caderno" | "ementa"; text: string; year?: string };
 export type QuestionStat = {
   index: number; number: number; area: string; gabarito: string; answered: number; errors: number;
   errorRate: number; discrimination: number; distribution: Record<string, number>;

@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, BookOpen, Trash2, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMed } from "@/lib/med/store";
 import { buildExam, parseGabarito, parseProva } from "@/lib/med/analysis";
 import { readDocText, readSheet } from "@/lib/med/files";
+import { EXAM_YEARS } from "@/lib/med/documents";
 
 export const Route = createFileRoute("/upload")({
   head: () => ({
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/upload")({
   component: UploadPage,
 });
 
-const YEARS = ["2024", "2025", "2026"];
+const YEARS = EXAM_YEARS;
 const SHEET = ".xlsx,.xls,.csv";
 
 function FilePick({ accept, multiple, label, file, onFiles }: { accept: string; multiple?: boolean; label: string; file?: string | undefined; onFiles: (f: File[]) => void | Promise<void> }) {
@@ -42,7 +43,7 @@ function FilePick({ accept, multiple, label, file, onFiles }: { accept: string; 
 }
 
 function UploadPage() {
-  const { exams, setExam, removeExam, docs, addDoc, removeDoc } = useMed();
+  const { exams, setExam, removeExam, docs, addDoc, removeDoc, assignDocYear } = useMed();
   const [year, setYear] = useState("2026");
   const [prova, setProva] = useState<File | null>(null);
   const [gab, setGab] = useState<File | null>(null);
@@ -102,14 +103,56 @@ function UploadPage() {
         </section>
       )}
 
-      {(["caderno", "ementa"] as const).map((kind) => (
+      <section className="border-t pt-6" aria-labelledby="titulo-questoes">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-5 w-5 shrink-0 text-primary" />
+          <h2 id="titulo-questoes" className="text-lg font-semibold">Importação das questões das provas</h2>
+        </div>
+        <div className="mt-4 grid gap-6 lg:grid-cols-3">
+          {YEARS.map((edition) => (
+            <section key={edition} className="min-w-0 space-y-3" aria-labelledby={`questoes-${edition}`}>
+              <h3 id={`questoes-${edition}`} className="font-semibold">Prova {edition}</h3>
+              <FilePick accept=".pdf,.txt" multiple label={`Selecionar questões de ${edition} (PDF, TXT)`}
+                onFiles={async (files) => {
+                  for (const file of files) addDoc({ name: file.name, kind: "caderno", year: edition, text: (await readDocText(file)).slice(0, 400000) });
+                  toast.success(`${files.length} arquivo(s) de questões anexado(s) à prova ${edition}.`);
+                }} />
+              <ul className="space-y-1 text-sm">
+                {docs.filter((doc) => doc.kind === "caderno" && doc.year === edition).map((doc) => (
+                  <li key={doc.name} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate" title={doc.name}>{doc.name}</span>
+                    <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(doc)} aria-label={`Remover ${doc.name} de ${edition}`}><Trash2 className="h-4 w-4" /></Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {docs.some((doc) => doc.kind === "caderno" && !doc.year) && (
+          <div className="mt-6 border-t pt-4">
+            <h3 className="font-semibold">Questões sem ano definido</h3>
+            <ul className="mt-3 space-y-3 text-sm">
+              {docs.filter((doc) => doc.kind === "caderno" && !doc.year).map((doc) => (
+                <li key={doc.name} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-all">{doc.name}</span>
+                  <span className="text-muted-foreground">Ano da prova:</span>
+                  {YEARS.map((edition) => <Button key={edition} size="sm" variant="outline" onClick={() => assignDocYear(doc, edition)} aria-label={`Vincular ${doc.name} a ${edition}`}>{edition}</Button>)}
+                  <Button size="icon" variant="ghost" onClick={() => removeDoc(doc)} aria-label={`Remover ${doc.name}`}><Trash2 className="h-4 w-4" /></Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {(["ementa"] as const).map((kind) => (
         <section key={kind} className="border-t pt-6" aria-labelledby={`titulo-${kind}`}>
           <div className="flex items-center gap-2">
             <BookOpen className="h-5 w-5 shrink-0 text-primary" />
-            <h2 id={`titulo-${kind}`} className="text-lg font-semibold">{kind === "caderno" ? "Importação das questões das provas" : "Importação de ementas das disciplinas"}</h2>
+            <h2 id={`titulo-${kind}`} className="text-lg font-semibold">Importação de ementas das disciplinas</h2>
           </div>
           <div className="mt-3">
-            <FilePick accept={kind === "caderno" ? ".pdf,.txt" : ".pdf,.txt,.csv"} multiple label={kind === "ementa" ? "Selecionar ementas (PDF, TXT, CSV)" : "Selecionar questões da prova (PDF, TXT)"}
+            <FilePick accept=".pdf,.txt,.csv" multiple label="Selecionar ementas (PDF, TXT, CSV)"
               onFiles={async (files) => {
                 for (const f of files) addDoc({ name: f.name, kind, text: (await readDocText(f)).slice(0, 400000) });
                 toast.success(`${files.length} arquivo(s) anexado(s).`);
@@ -119,7 +162,7 @@ function UploadPage() {
             {docs.filter((d) => d.kind === kind).map((d) => (
               <li key={d.name} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate">{d.name}</span>
-                <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(d.name)} aria-label={`Remover ${d.name}`}><Trash2 className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(d)} aria-label={`Remover ${d.name}`}><Trash2 className="h-4 w-4" /></Button>
               </li>
             ))}
           </ul>

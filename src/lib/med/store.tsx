@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Exam, TextDoc } from "./analysis";
+import { sameDocument, upsertDocument } from "./documents";
 
 type State = { exams: Record<string, Exam>; docs: TextDoc[] };
 type Ctx = State & {
   setExam: (e: Exam) => void;
   removeExam: (year: string) => void;
   addDoc: (d: TextDoc) => void;
-  removeDoc: (name: string) => void;
+  removeDoc: (doc: TextDoc) => void;
+  assignDocYear: (doc: TextDoc, year: string) => void;
   examList: Exam[];
 };
 const C = createContext<Ctx | null>(null);
@@ -30,8 +32,9 @@ export function MedProvider({ children }: { children: ReactNode }) {
       ...state, examList,
       setExam: (e) => setState((s) => ({ ...s, exams: { ...s.exams, [e.year]: e } })),
       removeExam: (y) => setState((s) => { const exams = { ...s.exams }; delete exams[y]; return { ...s, exams }; }),
-      addDoc: (d) => setState((s) => ({ ...s, docs: [...s.docs.filter((x) => x.name !== d.name), d] })),
-      removeDoc: (name) => setState((s) => ({ ...s, docs: s.docs.filter((x) => x.name !== name) })),
+      addDoc: (d) => setState((s) => ({ ...s, docs: upsertDocument(s.docs, d) })),
+      removeDoc: (doc) => setState((s) => ({ ...s, docs: s.docs.filter((x) => !sameDocument(x, doc)) })),
+      assignDocYear: (doc, year) => setState((s) => ({ ...s, docs: upsertDocument(s.docs.filter((x) => !sameDocument(x, doc)), { ...doc, year }) })),
     }}>{children}</C.Provider>
   );
 }
