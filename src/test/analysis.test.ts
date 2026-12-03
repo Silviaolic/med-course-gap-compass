@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { readFileSync, existsSync } from "node:fs";
-import { buildExam, parseGabarito, parseProva, questionStats } from "@/lib/med/analysis";
+import { buildExam, parseGabarito, parseProva, periodWeakness, questionStats, worstPeriodForQuestion } from "@/lib/med/analysis";
 
 const rows = [
   [null, null, null, null, "GABARITO", "A", "B", "C", "D"],
@@ -35,8 +35,19 @@ describe("planilhas de prova", () => {
     const g = parseGabarito([["Questão", "Correta", "Gabarito"], [1, "B) Delirium misto.", "coment"]]);
     expect(g[0]).toMatchObject({ n: 1, letter: "B" });
   });
-  const real = "/mnt/user-uploads/projects/b09eb6d3-1e33-57db-8d44-5f548d5c8271/dados-prova-2024.xlsx";
-  it.skipIf(!existsSync(real))("processa a planilha real de 2024", () => {
+  it("mostra o que cada período está errando mais", () => {
+    const e = buildExam(parseProva(rows, "2026"), null);
+    const w = periodWeakness(e);
+    expect(w.map((r) => r.period)).toEqual(["5", "6"]);
+    const p5 = w[0]!;
+    expect(p5.present).toBe(2);
+    expect(p5.pct).toBeCloseTo(0.625, 3);
+    expect(p5.worstArea).toEqual({ area: "Pediatria", pct: 0.5 });
+    expect(p5.worst[0]).toMatchObject({ number: 3, errorRate: 1, topDistractor: "D" });
+    expect(w[1]!.present).toBe(1);
+    expect(worstPeriodForQuestion(e, 1)).toEqual({ period: "6", errorRate: 1 });
+  });
+  const real = "/mnt/user-uploads/projects/b09eb6d3-1e33-57db-8d44-5f548d5c8271/dados-prova-2024.xlsx";  it.skipIf(!existsSync(real))("processa a planilha real de 2024", () => {
     const wb = XLSX.read(readFileSync(real));
     const r = XLSX.utils.sheet_to_json<never[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: null });
     const e = buildExam(parseProva(r, "2024"), null);

@@ -208,6 +208,41 @@ export function periodPerformance(exam: Exam, index: number) {
   }).filter((r) => r.n > 0);
 }
 
+/** Per-period view of what each period is missing the most. */
+export type PeriodWeakness = {
+  period: string; present: number; pct: number;
+  worstArea: { area: string; pct: number } | null;
+  worst: QuestionStat[];
+};
+export function periodWeakness(exam: Exam): PeriodWeakness[] {
+  return periods([exam]).flatMap((p) => {
+    const ss = filterStudents(exam, p);
+    if (!ss.length) return [];
+    const stats = questionStats(exam, ss).sort((a, b) => b.errorRate - a.errorRate);
+    const areas = areaPerformance(exam, ss).sort((a, b) => a.pct - b.pct);
+    const mean = ss.reduce((a, s) => a + score(exam, s).correct, 0) / ss.length;
+    return [{
+      period: p,
+      present: ss.length,
+      pct: exam.gabarito.length ? mean / exam.gabarito.length : 0,
+      worstArea: areas[0] ?? null,
+      worst: stats.slice(0, 3),
+    }];
+  });
+}
+
+/** Which period misses this question the most, among all present students of the edition. */
+export function worstPeriodForQuestion(exam: Exam, index: number) {
+  let best: { period: string; errorRate: number } | null = null;
+  for (const p of periods([exam])) {
+    const ss = filterStudents(exam, p);
+    if (!ss.length) continue;
+    const errorRate = ss.filter((s) => s.answers[index] !== exam.gabarito[index]).length / ss.length;
+    if (!best || errorRate > best.errorRate) best = { period: p, errorRate };
+  }
+  return best;
+}
+
 export function extractQuestion(text: string, n: number): string | null {
   const re = new RegExp(`(?:^|\\n)\\s*(?:QUEST[ÃA]O|Quest[ãa]o)\\s*0*${n}\\b([\\s\\S]*?)(?=\\n\\s*(?:QUEST[ÃA]O|Quest[ãa]o)\\s*0*\\d+\\b|$)`);
   const m = text.match(re);

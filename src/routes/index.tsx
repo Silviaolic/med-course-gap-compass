@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useMed } from "@/lib/med/store";
-import { areaPerformance, filterStudents, periods, questionStats, score, summary } from "@/lib/med/analysis";
+import { areaPerformance, filterStudents, periods, periodWeakness, questionStats, score, summary, worstPeriodForQuestion } from "@/lib/med/analysis";
 import { EmptyState } from "@/components/med/EmptyState";
 import { FilterSelect, pct, periodLabel } from "@/components/med/PeriodSelect";
 
@@ -53,6 +53,18 @@ function Dashboard() {
     if (!exam) return [];
     return questionStats(exam, filterStudents(exam, period)).filter((q) => area === "all" || q.area === area).sort((a, b) => b.errorRate - a.errorRate);
   }, [exam, period, area]);
+
+  const weak = useMemo(() => {
+    if (!exam) return [];
+    return periodWeakness(exam).filter((r) => period === "all" || r.period === period);
+  }, [exam, period]);
+
+  const worstPeriod = useMemo(() => {
+    const m = new Map<number, { period: string; errorRate: number } | null>();
+    if (!exam || period !== "all") return m;
+    for (let i = 0; i < exam.gabarito.length; i++) m.set(i, worstPeriodForQuestion(exam, i));
+    return m;
+  }, [exam, period]);
 
   if (!exam) return <EmptyState text="Importe ao menos uma edição (dados-prova + gabarito) para ver o painel." />;
   const sum = summary(exam, period);
@@ -108,7 +120,7 @@ function Dashboard() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr><th className="px-6 py-2">Questão</th><th className="px-3 py-2">Área</th><th className="px-3 py-2">% erro</th><th className="px-3 py-2">Discriminação</th><th className="px-3 py-2">Gabarito</th><th className="px-3 py-2">Distrator principal</th></tr>
+              <tr><th className="px-6 py-2">Questão</th><th className="px-3 py-2">Área</th><th className="px-3 py-2">% erro</th><th className="px-3 py-2">Discriminação</th><th className="px-3 py-2">Gabarito</th><th className="px-3 py-2">Distrator principal</th>{period === "all" && <th className="px-3 py-2">Período que mais erra</th>}</tr>
             </thead>
             <tbody>
               {qs.slice(0, 25).map((q) => (
@@ -119,6 +131,7 @@ function Dashboard() {
                   <td className="px-3"><span className={q.discrimination < 0.2 ? "text-warning" : ""}>{q.discrimination.toFixed(2)}</span></td>
                   <td className="px-3"><span className="rounded bg-secondary px-2 py-0.5 font-mono text-secondary-foreground">{q.gabarito}</span></td>
                   <td className="px-3">{q.topDistractor ? <><span className="rounded bg-accent px-2 py-0.5 font-mono text-accent-foreground">{q.topDistractor}</span> <span className="text-muted-foreground">{pct(q.topDistractorCount / Math.max(q.answered, 1))}</span></> : "—"}</td>
+                  {period === "all" && <WorstPeriodCell w={worstPeriod.get(q.index)} />}
                 </tr>
               ))}
             </tbody>
@@ -126,8 +139,49 @@ function Dashboard() {
         </div>
         <p className="px-6 py-3 text-xs text-muted-foreground">Discriminação = acerto dos 27% melhores − acerto dos 27% piores (abaixo de 0,20 indica questão pouco discriminativa).</p>
       </section>
+
+      <section className="rounded-lg border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-3">
+          <h2 className="text-lg font-semibold">O que cada período está errando mais</h2>
+          <span className="text-xs uppercase tracking-wide text-muted-foreground">Edição {exam.year}</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <tr><th className="px-6 py-2">Período</th><th className="px-3 py-2">Presentes</th><th className="px-3 py-2">Aproveitamento</th><th className="px-3 py-2">Área que mais erra</th><th className="px-3 py-2">Questões mais erradas</th></tr>
+            </thead>
+            <tbody>
+              {weak.map((r) => (
+                <tr key={r.period} className="border-t align-top transition-colors hover:bg-secondary">
+                  <td className="px-6 py-2.5 font-medium">{periodLabel(r.period)}</td>
+                  <td className="px-3">{r.present}</td>
+                  <td className="px-3"><span className={r.pct < 0.5 ? "font-semibold text-destructive" : ""}>{pct(r.pct)}</span></td>
+                  <td className="px-3 whitespace-nowrap">{r.worstArea ? <>{r.worstArea.area} <span className="text-muted-foreground">{pct(r.worstArea.pct)}</span></> : "—"}</td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {r.worst.map((q) => (
+                        <Link key={q.index} to="/analise" search={{ ano: exam.year, q: q.number }} className="rounded bg-secondary px-2 py-1 text-xs transition-colors hover:bg-accent">
+                          <span className="font-medium">Q{q.number}</span>{" "}
+                          <span className={q.errorRate >= 0.6 ? "font-semibold text-destructive" : ""}>{pct(q.errorRate)}</span>
+                          {q.topDistractor && <span className="text-muted-foreground"> · {q.topDistractor}</span>}
+                        </Link>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-6 py-3 text-xs text-muted-foreground">Área que mais erra = menor aproveitamento do período. Questões mais erradas = as 3 com maior % de erro no período; a letra ao lado é o distrator principal. Clique numa questão para abrir a análise.</p>
+      </section>
     </div>
   );
+}
+
+function WorstPeriodCell({ w }: { w: { period: string; errorRate: number } | null | undefined }) {
+  if (!w) return <td className="px-3">—</td>;
+  return <td className="px-3 whitespace-nowrap">{periodLabel(w.period)} <span className="text-muted-foreground">{pct(w.errorRate)}</span></td>;
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
