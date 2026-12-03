@@ -14,6 +14,8 @@ export const Route = createFileRoute("/upload")({
       { name: "description", content: "Importe por ano a planilha de respostas e o gabarito, além de ementas e caderno de questões." },
       { property: "og:title", content: "Importar provas · MedAnalytics" },
       { property: "og:description", content: "Importe por ano a planilha de respostas e o gabarito, além de ementas e caderno de questões." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: UploadPage,
@@ -25,10 +27,10 @@ const SHEET = ".xlsx,.xls,.csv";
 function FilePick({ accept, multiple, label, file, onFiles }: { accept: string; multiple?: boolean; label: string; file?: string | undefined; onFiles: (f: File[]) => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
-    <label className={`flex cursor-pointer items-center gap-3 rounded-md border-2 border-dashed p-4 text-sm transition-colors hover:border-primary ${file ? "border-success bg-secondary" : "border-border bg-muted text-muted-foreground"}`}>
+    <label className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-md border-2 border-dashed p-4 text-sm transition-colors hover:border-primary ${file ? "border-success bg-secondary" : "border-border bg-muted text-muted-foreground"}`}>
       {file ? <CheckCircle2 className="h-5 w-5 shrink-0 text-success" /> : <FileSpreadsheet className="h-5 w-5 shrink-0" />}
       <span className="truncate">{busy ? "Lendo…" : file ?? label}</span>
-      <input type="file" className="sr-only" accept={accept} multiple={multiple}
+      <input type="file" className="sr-only" aria-label={label} accept={accept} multiple={multiple}
         onChange={async (e) => {
           const files = [...(e.target.files ?? [])]; e.target.value = "";
           if (!files.length) return;
@@ -100,26 +102,29 @@ function UploadPage() {
         </section>
       )}
 
-      <section className="rounded-lg border bg-card p-6">
-        <div className="flex items-center gap-2"><BookOpen className="h-5 w-5 text-primary" /><h2 className="text-lg font-semibold">Ementas e caderno de questões (opcional)</h2></div>
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          {(["ementa", "caderno"] as const).map((kind) => (
-            <FilePick key={kind} accept=".pdf,.txt,.csv" multiple label={kind === "ementa" ? "Ementas das disciplinas (PDF, TXT, CSV)" : "Caderno de questões (PDF, TXT)"}
+      {(["caderno", "ementa"] as const).map((kind) => (
+        <section key={kind} className="border-t pt-6" aria-labelledby={`titulo-${kind}`}>
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-5 w-5 shrink-0 text-primary" />
+            <h2 id={`titulo-${kind}`} className="text-lg font-semibold">{kind === "caderno" ? "Importação das questões das provas" : "Importação de ementas das disciplinas"}</h2>
+          </div>
+          <div className="mt-3">
+            <FilePick accept={kind === "caderno" ? ".pdf,.txt" : ".pdf,.txt,.csv"} multiple label={kind === "ementa" ? "Selecionar ementas (PDF, TXT, CSV)" : "Selecionar questões da prova (PDF, TXT)"}
               onFiles={async (files) => {
                 for (const f of files) addDoc({ name: f.name, kind, text: (await readDocText(f)).slice(0, 400000) });
                 toast.success(`${files.length} arquivo(s) anexado(s).`);
               }} />
-          ))}
-        </div>
-        <ul className="mt-4 space-y-1 text-sm">
-          {docs.map((d) => (
-            <li key={d.name} className="flex items-center justify-between gap-2">
-              <span className="truncate"><span className="mr-2 rounded bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{d.kind}</span>{d.name}</span>
-              <Button size="icon" variant="ghost" onClick={() => removeDoc(d.name)} aria-label="Remover"><Trash2 className="h-4 w-4" /></Button>
-            </li>
-          ))}
-        </ul>
-      </section>
+          </div>
+          <ul className="mt-4 space-y-1 text-sm">
+            {docs.filter((d) => d.kind === kind).map((d) => (
+              <li key={d.name} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate">{d.name}</span>
+                <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(d.name)} aria-label={`Remover ${d.name}`}><Trash2 className="h-4 w-4" /></Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

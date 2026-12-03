@@ -20,6 +20,8 @@ export const Route = createFileRoute("/analise")({
       { name: "description", content: "Cruze questões com alto índice de erro com as ementas e gere um parecer pedagógico com IA." },
       { property: "og:title", content: "Análise crítica com IA · MedAnalytics" },
       { property: "og:description", content: "Cruze questões com alto índice de erro com as ementas e gere um parecer pedagógico com IA." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Analise,

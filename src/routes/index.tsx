@@ -13,6 +13,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "Evolução 2024–2026 por grande área e período, e ranking das questões mais erradas." },
       { property: "og:title", content: "MedAnalytics · Painel do Coordenador" },
       { property: "og:description", content: "Evolução 2024–2026 por grande área e período, e ranking das questões mais erradas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Dashboard,
