@@ -21,7 +21,7 @@ export async function handleParecer(request: Request) {
 ## 1. Competência clínica/teórica exigida e por que o distrator confundiu
 ## 2. Disciplinas e períodos da ementa que abordam o conteúdo
 ## 3. Sugestão prática de intervenção pedagógica
-Baseie-se apenas nos dados fornecidos; se o enunciado ou as ementas estiverem ausentes, diga isso explicitamente e indique a limitação. Use listas curtas.`;
+Baseie-se apenas nos dados fornecidos; se o enunciado ou as ementas estiverem ausentes, diga isso explicitamente e indique a limitação. Cada ementa vem marcada com o período do curso (campo "periodo"): no bloco 2, cite o período exato de cada disciplina e compare com o acerto por período. Use listas curtas.`;
   const result = streamText({
     model: provider.responses("openai/gpt-6-astra"),
     instructions,

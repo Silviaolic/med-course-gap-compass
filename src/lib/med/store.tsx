@@ -9,6 +9,7 @@ type Ctx = State & {
   addDoc: (d: TextDoc) => void;
   removeDoc: (doc: TextDoc) => void;
   assignDocYear: (doc: TextDoc, year: string) => void;
+  assignDocPeriod: (doc: TextDoc, period: string) => void;
   examList: Exam[];
 };
 const C = createContext<Ctx | null>(null);
@@ -35,6 +36,7 @@ export function MedProvider({ children }: { children: ReactNode }) {
       addDoc: (d) => setState((s) => ({ ...s, docs: upsertDocument(s.docs, d) })),
       removeDoc: (doc) => setState((s) => ({ ...s, docs: s.docs.filter((x) => !sameDocument(x, doc)) })),
       assignDocYear: (doc, year) => setState((s) => ({ ...s, docs: upsertDocument(s.docs.filter((x) => !sameDocument(x, doc)), { ...doc, year }) })),
+      assignDocPeriod: (doc, period) => setState((s) => ({ ...s, docs: upsertDocument(s.docs.filter((x) => !sameDocument(x, doc)), { ...doc, period }) })),
     }}>{children}</C.Provider>
   );
 }

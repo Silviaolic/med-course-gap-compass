@@ -8,7 +8,7 @@ import { useMed } from "@/lib/med/store";
 import { extractQuestion, filterStudents, periodPerformance, questionStats, type Exam, type QuestionStat } from "@/lib/med/analysis";
 import { EmptyState } from "@/components/med/EmptyState";
 import { FilterSelect, pct } from "@/components/med/PeriodSelect";
-import { questionBookForYear } from "@/lib/med/documents";
+import { questionBookForYear, syllabiByPeriod } from "@/lib/med/documents";
 
 export const Route = createFileRoute("/analise")({
   validateSearch: (s: Record<string, unknown>): { ano: string | undefined; q: number | undefined } => ({
@@ -109,7 +109,7 @@ function Detail({ exam, stat }: { exam: Exam; stat: QuestionStat }) {
 function AiPanel({ exam, stat }: { exam: Exam; stat: QuestionStat }) {
   const { docs } = useMed();
   const caderno = questionBookForYear(docs, exam.year);
-  const ementas = docs.filter((d) => d.kind === "ementa");
+  const ementas = syllabiByPeriod(docs);
   const [enunciado, setEnunciado] = useState(() => (caderno ? extractQuestion(caderno, stat.number) ?? "" : ""));
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -129,7 +129,7 @@ function AiPanel({ exam, stat }: { exam: Exam; stat: QuestionStat }) {
           distribuicaoAlternativas: stat.distribution, distratorMaisMarcado: stat.topDistractor,
           acertoPorPeriodo: periodPerformance(exam, stat.index).map((p) => ({ periodo: p.period, acerto: pct(p.pct) })),
           enunciado: enunciado.trim() || "(enunciado não informado)",
-          ementas: ementas.map((e) => ({ arquivo: e.name, texto: e.text.slice(0, 40000 / Math.max(ementas.length, 1)) })),
+          ementas: ementas.map((e) => ({ periodo: e.periodo, arquivo: e.arquivo, texto: e.text.slice(0, 40000 / Math.max(ementas.length, 1)) })),
         }),
       });
       if (!res.ok || !res.body) throw new Error(res.status === 402 ? "Créditos de IA esgotados." : res.status === 429 ? "Muitas solicitações, tente em instantes." : (await res.text()) || `Erro ${res.status}`);
@@ -146,7 +146,7 @@ function AiPanel({ exam, stat }: { exam: Exam; stat: QuestionStat }) {
       <label htmlFor="enunciado" className="mt-4 block text-sm font-medium">Enunciado da questão · Prova {exam.year}</label>
       <Textarea id="enunciado" value={enunciado} onChange={(e) => setEnunciado(e.target.value)} rows={6} className="mt-1 text-xs"
         placeholder={caderno ? `Não localizado no caderno de ${exam.year} — cole aqui.` : `Cole o enunciado ou importe o caderno da prova ${exam.year}.`} />
-      <p className="mt-2 text-xs text-muted-foreground">{ementas.length ? `${ementas.length} ementa(s) serão cruzadas.` : "Nenhuma ementa anexada — o bloco 2 ficará limitado."}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{ementas.length ? `${ementas.length} ementa(s) serão cruzadas (${[...new Set(ementas.map((e) => e.periodo))].join(", ")}).` : "Nenhuma ementa anexada — o bloco 2 ficará limitado."}</p>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5 text-success" />Só dados agregados são enviados, nunca dados de alunos.</p>
       <div className="mt-4 flex gap-2">
         <Button onClick={run} disabled={loading} className="flex-1">{loading ? "Gerando…" : text ? "Gerar novamente" : "Gerar parecer"}</Button>

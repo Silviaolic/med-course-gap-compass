@@ -37,3 +37,17 @@ describe("questões por ano", () => {
     expect(questionBookForYear([{ name: "antigo.txt", kind: "caderno", text: "Sem ano" }], "2026")).toBe("");
   });
 });
+import { syllabiByPeriod } from "@/lib/med/documents";
+describe("ementas por período", () => {
+  const ementas: TextDoc[] = [
+    { name: "a.txt", kind: "ementa", period: "3", text: "Semio" },
+    { name: "a.txt", kind: "ementa", period: "1", text: "Anato" },
+    { name: "sem.txt", kind: "ementa", text: "x" },
+  ];
+  it("mesmo arquivo em períodos diferentes são documentos distintos", () => {
+    expect(sameDocument(ementas[0]!, ementas[1]!)).toBe(false);
+  });
+  it("ordena por período e marca o período de cada ementa", () => {
+    expect(syllabiByPeriod(ementas).map((e) => e.periodo)).toEqual(["1º período", "3º período", "período não informado"]);
+  });
+});

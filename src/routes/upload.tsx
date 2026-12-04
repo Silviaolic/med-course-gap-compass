@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useMed } from "@/lib/med/store";
 import { buildExam, parseGabarito, parseProva } from "@/lib/med/analysis";
 import { readDocText, readSheet } from "@/lib/med/files";
-import { EXAM_YEARS } from "@/lib/med/documents";
+import { COURSE_PERIODS, EXAM_YEARS } from "@/lib/med/documents";
 
 export const Route = createFileRoute("/upload")({
   head: () => ({
@@ -43,7 +43,7 @@ function FilePick({ accept, multiple, label, file, onFiles }: { accept: string; 
 }
 
 function UploadPage() {
-  const { exams, setExam, removeExam, docs, addDoc, removeDoc, assignDocYear } = useMed();
+  const { exams, setExam, removeExam, docs, addDoc, removeDoc, assignDocYear, assignDocPeriod } = useMed();
   const [year, setYear] = useState("2026");
   const [prova, setProva] = useState<File | null>(null);
   const [gab, setGab] = useState<File | null>(null);
@@ -145,29 +145,52 @@ function UploadPage() {
         )}
       </section>
 
-      {(["ementa"] as const).map((kind) => (
-        <section key={kind} className="border-t pt-6" aria-labelledby={`titulo-${kind}`}>
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 shrink-0 text-primary" />
-            <h2 id={`titulo-${kind}`} className="text-lg font-semibold">Importação de ementas das disciplinas</h2>
+      <section className="border-t pt-6" aria-labelledby="titulo-ementa">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-5 w-5 shrink-0 text-primary" />
+          <h2 id="titulo-ementa" className="text-lg font-semibold">Importação de ementas por período</h2>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">Envie as ementas das disciplinas de cada período. A análise com IA indica em qual período o conteúdo da questão é ensinado.</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {COURSE_PERIODS.map((p) => (
+            <section key={p} className="min-w-0 space-y-2 rounded-lg border bg-card p-4" aria-labelledby={`ementa-${p}`}>
+              <h3 id={`ementa-${p}`} className="font-semibold">{p}º período</h3>
+              <FilePick accept=".pdf,.txt,.csv" multiple label={`Ementas do ${p}º período (PDF, TXT, CSV)`}
+                onFiles={async (files) => {
+                  for (const f of files) addDoc({ name: f.name, kind: "ementa", period: p, text: (await readDocText(f)).slice(0, 400000) });
+                  toast.success(`${files.length} ementa(s) anexada(s) ao ${p}º período.`);
+                }} />
+              <ul className="space-y-1 text-sm">
+                {docs.filter((d) => d.kind === "ementa" && d.period === p).map((d) => (
+                  <li key={d.name} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate" title={d.name}>{d.name}</span>
+                    <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(d)} aria-label={`Remover ${d.name} do ${p}º período`}><Trash2 className="h-4 w-4" /></Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {docs.some((d) => d.kind === "ementa" && !d.period) && (
+          <div className="mt-6 border-t pt-4">
+            <h3 className="font-semibold">Ementas sem período definido</h3>
+            <ul className="mt-3 space-y-3 text-sm">
+              {docs.filter((d) => d.kind === "ementa" && !d.period).map((d) => (
+                <li key={d.name} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-all">{d.name}</span>
+                  <span className="text-muted-foreground">Período:</span>
+                  <select className="rounded-md border bg-card px-2 py-1" aria-label={`Período de ${d.name}`} defaultValue=""
+                    onChange={(e) => e.target.value && assignDocPeriod(d, e.target.value)}>
+                    <option value="" disabled>Escolher…</option>
+                    {COURSE_PERIODS.map((p) => <option key={p} value={p}>{p}º período</option>)}
+                  </select>
+                  <Button size="icon" variant="ghost" onClick={() => removeDoc(d)} aria-label={`Remover ${d.name}`}><Trash2 className="h-4 w-4" /></Button>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="mt-3">
-            <FilePick accept=".pdf,.txt,.csv" multiple label="Selecionar ementas (PDF, TXT, CSV)"
-              onFiles={async (files) => {
-                for (const f of files) addDoc({ name: f.name, kind, text: (await readDocText(f)).slice(0, 400000) });
-                toast.success(`${files.length} arquivo(s) anexado(s).`);
-              }} />
-          </div>
-          <ul className="mt-4 space-y-1 text-sm">
-            {docs.filter((d) => d.kind === kind).map((d) => (
-              <li key={d.name} className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate">{d.name}</span>
-                <Button size="icon" variant="ghost" className="shrink-0" onClick={() => removeDoc(d)} aria-label={`Remover ${d.name}`}><Trash2 className="h-4 w-4" /></Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+        )}
+      </section>
     </div>
   );
 }
