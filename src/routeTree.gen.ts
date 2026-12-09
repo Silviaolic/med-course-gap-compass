@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnaliseRouteImport } from './routes/analise'
+import { Route as NotasRouteImport } from './routes/notas'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as ApiParecerRouteImport } from './routes/api/parecer'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const AnaliseRoute = AnaliseRouteImport.update({
   id: '/analise',
   path: '/analise',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotasRoute = NotasRouteImport.update({
+  id: '/notas',
+  path: '/notas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UploadRoute = UploadRouteImport.update({
@@ -38,12 +44,14 @@ const ApiParecerRoute = ApiParecerRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analise': typeof AnaliseRoute
+  '/notas': typeof NotasRoute
   '/upload': typeof UploadRoute
   '/api/parecer': typeof ApiParecerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analise': typeof AnaliseRoute
+  '/notas': typeof NotasRoute
   '/upload': typeof UploadRoute
   '/api/parecer': typeof ApiParecerRoute
 }
@@ -51,20 +59,22 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analise': typeof AnaliseRoute
+  '/notas': typeof NotasRoute
   '/upload': typeof UploadRoute
   '/api/parecer': typeof ApiParecerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/analise' | '/upload' | '/api/parecer'
+  fullPaths: '/' | '/analise' | '/notas' | '/upload' | '/api/parecer'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/analise' | '/upload' | '/api/parecer'
-  id: '__root__' | '/' | '/analise' | '/upload' | '/api/parecer'
+  to: '/' | '/analise' | '/notas' | '/upload' | '/api/parecer'
+  id: '__root__' | '/' | '/analise' | '/notas' | '/upload' | '/api/parecer'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnaliseRoute: typeof AnaliseRoute
+  NotasRoute: typeof NotasRoute
   UploadRoute: typeof UploadRoute
   ApiParecerRoute: typeof ApiParecerRoute
 }
@@ -83,6 +93,13 @@ declare module '@tanstack/react-router' {
       path: '/analise'
       fullPath: '/analise'
       preLoaderRoute: typeof AnaliseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notas': {
+      id: '/notas'
+      path: '/notas'
+      fullPath: '/notas'
+      preLoaderRoute: typeof NotasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/upload': {
@@ -105,6 +122,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnaliseRoute: AnaliseRoute,
+  NotasRoute: NotasRoute,
   UploadRoute: UploadRoute,
   ApiParecerRoute: ApiParecerRoute,
 }

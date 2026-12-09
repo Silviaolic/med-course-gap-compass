@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Upload, Microscope, Stethoscope } from "lucide-react";
+import { BarChart3, Upload, Microscope, Stethoscope, GraduationCap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMed } from "@/lib/med/store";
 
@@ -7,6 +7,7 @@ const nav = [
   { to: "/", label: "Dashboard", icon: BarChart3 },
   { to: "/upload", label: "Importar provas", icon: Upload },
   { to: "/analise", label: "Cruzamento & IA", icon: Microscope },
+  { to: "/notas", label: "Notas das disciplinas", icon: GraduationCap },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
