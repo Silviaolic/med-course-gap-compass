@@ -69,12 +69,12 @@ function NotasPage() {
 
       <section className="rounded-lg border bg-card p-6">
         <h2 className="text-lg font-semibold">Planilha de notas</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Colunas esperadas: Matrícula, Período, Disciplina e Nota Teórica / Nota Prática (ou Tipo + Nota). Aceita .xlsx, .xls e .csv.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Colunas esperadas: Matrícula, Período, Disciplina e Nota Teórica / Nota Prática (ou Tipo + Nota). Também lê o relatório "Definição de Currículo" do DATAPUC. Aceita .xlsx, .xls, .ods e .csv.</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="flex min-w-0 cursor-pointer items-center gap-3 rounded-md border-2 border-dashed border-border bg-muted p-4 text-sm text-muted-foreground transition-colors hover:border-primary">
             <FileSpreadsheet className="h-5 w-5 shrink-0" />
             <span className="truncate">{busy ? "Lendo…" : data ? `${data.fileName} · enviar outra` : "Selecionar planilha de notas"}</span>
-            <input type="file" className="sr-only" aria-label="Planilha de notas" accept=".xlsx,.xls,.csv"
+            <input type="file" className="sr-only" aria-label="Planilha de notas" accept=".xlsx,.xls,.ods,.csv"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} />
           </label>
           {data && <Button variant="ghost" onClick={() => save(null)}><Trash2 className="mr-2 h-4 w-4" />Remover notas</Button>}

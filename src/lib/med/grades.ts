@@ -23,6 +23,7 @@ const kindOf = (s: string): GradeKind => (/prat/.test(s) ? "pratica" : /teor/.te
  * Names, CPF, e-mail and phone are dropped; students become "Estudante #001".
  */
 export function parseGrades(rows: Cell[][], fileName = ""): GradeSet {
+  if (rows.some((r) => r.some((c) => /^nome civil:/i.test(String(c ?? "").trim())))) return parseCurriculumReport(rows, fileName);
   const hIdx = rows.findIndex((r) => r.some((c) => /(disciplin|materia|componente|modulo|unidade curricular)/.test(norm(c))));
   if (hIdx < 0) throw new Error("Não encontrei a coluna 'Disciplina' na planilha de notas.");
   const header = rows[hIdx]!.map((c) => String(c ?? "").trim());
@@ -70,6 +71,42 @@ export function parseGrades(rows: Cell[][], fileName = ""): GradeSet {
   const scale = max > 10 ? 10 / (max <= 100 ? 100 : max) : 1;
   const records = raw.map((x) => ({ ...x, grade: +(x.grade * scale).toFixed(2) }));
   return { records, discarded, fileName };
+}
+
+const PRACTICAL = /(pratic|treinamento de habilidades|campo$|internato|estagio|ambulatori|plantao)/;
+/** Theory/practice is inferred from the discipline name (the report has no type column). */
+export const kindFromDiscipline = (name: string): GradeKind => (PRACTICAL.test(norm(name)) ? "pratica" : "teorica");
+
+/**
+ * DATAPUC "Definição de Currículo" export (.ods/.xlsx): one row per student × discipline,
+ * student in "Nome Civil: <matrícula> - <nome>" (name dropped), values after the "Optativa" header:
+ * +2 Ano/Sem, +4 Disciplina, +6 Nota (0–100). Period = order of the student's own semesters.
+ * Rows with "Dispensada"/"Aprovado" or no grade are skipped.
+ */
+function parseCurriculumReport(rows: Cell[][], fileName: string): GradeSet {
+  const byStudent = new Map<string, { sem: string; discipline: string; grade: number }[]>();
+  for (const r of rows) {
+    const cells = r.map((c) => String(c ?? "").trim());
+    const who = cells.find((c) => /^nome civil:/i.test(c));
+    const opt = cells.findIndex((c) => norm(c) === "optativa");
+    if (!who || opt < 0) continue;
+    const id = who.match(/(\d{3,})/)?.[1];
+    const sem = cells[opt + 2] ?? "", discipline = cells[opt + 4] ?? "";
+    const grade = toGrade(/^\d+([.,]\d+)?$/.test(cells[opt + 6] ?? "") ? r[opt + 6]! : null);
+    if (!id || !discipline || grade == null || !/^\d{4}\/\d$/.test(sem)) continue;
+    (byStudent.get(id) ?? byStudent.set(id, []).get(id)!).push({ sem, discipline, grade });
+  }
+  if (!byStudent.size) throw new Error("Relatório de currículo sem notas numéricas.");
+  const raw: GradeRecord[] = [];
+  [...byStudent].forEach(([id, list], i) => {
+    const sems = [...new Set(list.map((x) => x.sem))].sort();
+    for (const x of list) raw.push({
+      student: `Estudante #${String(i + 1).padStart(3, "0")}`, masked: `•••${id.slice(-3)}`,
+      period: String(Math.min(sems.indexOf(x.sem) + 1, 12)), discipline: x.discipline,
+      kind: kindFromDiscipline(x.discipline), grade: x.grade > 10 ? +(x.grade / 10).toFixed(2) : x.grade,
+    });
+  });
+  return { records: raw, discarded: ["Nome Civil", "Nome Social"], fileName };
 }
 
 export type Agg = { key: string; mean: number; teorica: number | null; pratica: number | null; students: number; belowPass: number; n: number };

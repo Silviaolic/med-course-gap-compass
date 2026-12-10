@@ -36,3 +36,24 @@ describe("notas das disciplinas", () => {
     expect(statusOf(5.9, 7)).toBe("ruim");
   });
 });
+import { kindFromDiscipline } from "@/lib/med/grades";
+describe("relatório Definição de Currículo", () => {
+  const row = (who: string, sem: string, disc: string, nota: string | number) => ["Sistema", `Nome Civil: ${who}`, "Optativa", null, sem, 1, disc, null, nota];
+  const g = parseGrades([
+    row("887200 - Fulano", "2025/1", "MORFOLOGIA I", 66),
+    row("887200 - Fulano", "2025/2", "PRÁTICAS NA COMUNIDADE I - CAMPO", 90),
+    row("887200 - Fulano", "2025/2", "GENÉTICA", "Dispensada"),
+  ]);
+  it("descarta nome, ignora dispensadas e converte 0–100 para 0–10", () => {
+    expect(g.records).toHaveLength(2);
+    expect(JSON.stringify(g)).not.toContain("Fulano");
+    expect(g.records[0]!.grade).toBe(6.6);
+  });
+  it("período segue a ordem dos semestres do aluno", () => {
+    expect(g.records.map((r) => r.period)).toEqual(["1", "2"]);
+  });
+  it("práticas pelo nome da disciplina", () => {
+    expect(kindFromDiscipline("SEMIOLOGIA - TREINAMENTO DE HABILIDADES")).toBe("pratica");
+    expect(kindFromDiscipline("MORFOLOGIA I")).toBe("teorica");
+  });
+});
