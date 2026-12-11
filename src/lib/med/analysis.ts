@@ -44,7 +44,7 @@ const letter = (v: Cell): string | null => {
 };
 
 /** Parse the "dados-prova" sheet. Sensitive columns are dropped here and never leave this function. */
-export function parseProva(rows: Rows, year: string) {
+export function parseProva(rows: Rows, year: string, identify?: (id: string) => string) {
   const hIdx = rows.findIndex((r) => r.filter((c) => QCOL.test(norm(c))).length >= 3);
   if (hIdx < 0) throw new Error("Não encontrei as colunas de questões (Q1, r1:, 1…) na planilha de respostas.");
   const header = rows[hIdx]!.map((c) => String(c ?? "").trim());
@@ -73,10 +73,11 @@ export function parseProva(rows: Rows, year: string) {
     if (!r.some((c) => c != null && String(c).trim() !== "")) continue;
     const answers = qCols.map(({ col }) => letter(r[col]));
     const att = attCol >= 0 ? !/^(nao|n|false|0|ausente)$/.test(norm(r[attCol])) : answers.some(Boolean);
-    const raw = idCol >= 0 ? String(r[idCol] ?? "") : "";
+    const raw = idCol >= 0 ? String(r[idCol] ?? "").trim() : "";
+    if (identify && !raw) throw new Error("O arquivo permanente exige matrícula em todas as linhas de alunos.");
     students.push({
-      label: `Estudante #${String(students.length + 1).padStart(3, "0")}`,
-      masked: raw ? `•••${raw.slice(-3)}` : "—",
+      label: identify ? identify(raw) : `Estudante #${String(students.length + 1).padStart(3, "0")}`,
+      masked: identify ? "—" : raw ? `•••${raw.slice(-3)}` : "—",
       period: periodCol >= 0 ? String(r[periodCol] ?? "—").trim() || "—" : "—",
       attended: att, answers,
     });

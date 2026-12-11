@@ -1,0 +1,36 @@
+CREATE TYPE public.app_role AS ENUM ('admin');
+CREATE TABLE public.user_roles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, role public.app_role NOT NULL, UNIQUE(user_id, role));
+GRANT SELECT ON public.user_roles TO authenticated;
+GRANT ALL ON public.user_roles TO service_role;
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_roles ON public.user_roles FOR SELECT TO authenticated USING (user_id = (select auth.uid()));
+CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$ SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
+REVOKE EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) TO authenticated, service_role;
+CREATE TABLE public.archive_settings (id boolean PRIMARY KEY DEFAULT true CHECK(id), identity_secret text NOT NULL);
+GRANT SELECT ON public.archive_settings TO authenticated;
+GRANT ALL ON public.archive_settings TO service_role;
+ALTER TABLE public.archive_settings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY admin_settings ON public.archive_settings FOR SELECT TO authenticated USING ((select public.has_role((select auth.uid()), 'admin')));
+INSERT INTO public.archive_settings(id, identity_secret) VALUES (true, encode(gen_random_bytes(32), 'hex'));
+CREATE TABLE public.archived_datasets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), dataset_key text UNIQUE NOT NULL, kind text NOT NULL CHECK(kind IN ('exam','grades','document')), title text NOT NULL, items jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(items) = 'object'), updated_by uuid NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT, INSERT, UPDATE ON public.archived_datasets TO authenticated;
+GRANT ALL ON public.archived_datasets TO service_role;
+ALTER TABLE public.archived_datasets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY admin_read ON public.archived_datasets FOR SELECT TO authenticated USING ((select public.has_role((select auth.uid()), 'admin')));
+CREATE POLICY admin_insert ON public.archived_datasets FOR INSERT TO authenticated WITH CHECK ((select public.has_role((select auth.uid()), 'admin')) AND updated_by = (select auth.uid()));
+CREATE POLICY admin_update ON public.archived_datasets FOR UPDATE TO authenticated USING ((select public.has_role((select auth.uid()), 'admin'))) WITH CHECK ((select public.has_role((select auth.uid()), 'admin')) AND updated_by = (select auth.uid()));
+CREATE INDEX archived_datasets_updated_at_idx ON public.archived_datasets(updated_at DESC);
+CREATE FUNCTION public.merge_archived_dataset(p_key text, p_kind text, p_title text, p_items jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+DECLARE old_items jsonb; added integer; changed integer; kept integer;
+BEGIN
+ IF NOT public.has_role(auth.uid(), 'admin') THEN RAISE EXCEPTION 'Acesso restrito à administração'; END IF;
+ IF length(p_key) > 500 OR length(p_title) > 250 OR jsonb_typeof(p_items) <> 'object' THEN RAISE EXCEPTION 'Dados inválidos'; END IF;
+ INSERT INTO public.archived_datasets(dataset_key, kind, title, updated_by) VALUES(p_key, p_kind, p_title, auth.uid()) ON CONFLICT(dataset_key) DO NOTHING;
+ SELECT items INTO old_items FROM public.archived_datasets WHERE dataset_key = p_key FOR UPDATE;
+ SELECT count(*) FILTER(WHERE NOT old_items ? key), count(*) FILTER(WHERE old_items ? key AND old_items->key IS DISTINCT FROM value), count(*) FILTER(WHERE old_items->key = value) INTO added, changed, kept FROM jsonb_each(p_items) WHERE key <> '__meta';
+ UPDATE public.archived_datasets SET items = old_items || p_items, title = p_title, updated_by = auth.uid(), updated_at = now() WHERE dataset_key = p_key;
+ RETURN jsonb_build_object('added', added, 'changed', changed, 'kept', kept);
+END $$;
+REVOKE EXECUTE ON FUNCTION public.merge_archived_dataset(text,text,text,jsonb) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.merge_archived_dataset(text,text,text,jsonb) TO authenticated, service_role;

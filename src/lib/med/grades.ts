@@ -2,7 +2,7 @@ import type { Cell } from "./cells";
 import { norm } from "./analysis";
 
 export type GradeKind = "teorica" | "pratica" | "geral";
-export type GradeRecord = { student: string; masked: string; period: string; discipline: string; kind: GradeKind; grade: number };
+export type GradeRecord = { student: string; masked: string; period: string; discipline: string; kind: GradeKind; grade: number; semester?: string };
 export type GradeSet = { records: GradeRecord[]; discarded: string[]; fileName: string };
 
 export const KIND_LABEL: Record<GradeKind, string> = { teorica: "Teórica", pratica: "Prática", geral: "Geral" };
@@ -22,8 +22,8 @@ const kindOf = (s: string): GradeKind => (/prat/.test(s) ? "pratica" : /teor/.te
  * - wide format: Matrícula | Período | Disciplina | Nota Teórica | Nota Prática
  * Names, CPF, e-mail and phone are dropped; students become "Estudante #001".
  */
-export function parseGrades(rows: Cell[][], fileName = ""): GradeSet {
-  if (rows.some((r) => r.some((c) => /^nome civil:/i.test(String(c ?? "").trim())))) return parseCurriculumReport(rows, fileName);
+export function parseGrades(rows: Cell[][], fileName = "", identify?: (id: string) => string): GradeSet {
+  if (rows.some((r) => r.some((c) => /^nome civil:/i.test(String(c ?? "").trim())))) return parseCurriculumReport(rows, fileName, identify);
   const hIdx = rows.findIndex((r) => r.some((c) => /(disciplin|materia|componente|modulo|unidade curricular)/.test(norm(c))));
   if (hIdx < 0) throw new Error("Não encontrei a coluna 'Disciplina' na planilha de notas.");
   const header = rows[hIdx]!.map((c) => String(c ?? "").trim());
@@ -52,8 +52,8 @@ export function parseGrades(rows: Cell[][], fileName = ""): GradeSet {
     const key = String((idCol >= 0 ? r[idCol] : r[nameCol]) ?? "").trim();
     if (!discipline || !key) continue;
     if (!ids.has(key)) ids.set(key, {
-      label: `Estudante #${String(ids.size + 1).padStart(3, "0")}`,
-      masked: idCol >= 0 ? `•••${key.slice(-3)}` : "—",
+      label: identify ? identify(key) : `Estudante #${String(ids.size + 1).padStart(3, "0")}`,
+      masked: !identify && idCol >= 0 ? `•••${key.slice(-3)}` : "—",
     });
     const who = ids.get(key)!;
     const period = periodCol >= 0 ? String(r[periodCol] ?? "").replace(/\D+$/g, "").replace(/[ºo°]/g, "").trim() || "—" : "—";
@@ -83,7 +83,7 @@ export const kindFromDiscipline = (name: string): GradeKind => (PRACTICAL.test(n
  * +2 Ano/Sem, +4 Disciplina, +6 Nota (0–100). Period = order of the student's own semesters.
  * Rows with "Dispensada"/"Aprovado" or no grade are skipped.
  */
-function parseCurriculumReport(rows: Cell[][], fileName: string): GradeSet {
+function parseCurriculumReport(rows: Cell[][], fileName: string, identify?: (id: string) => string): GradeSet {
   const byStudent = new Map<string, { sem: string; discipline: string; grade: number }[]>();
   for (const r of rows) {
     const cells = r.map((c) => String(c ?? "").trim());
@@ -101,7 +101,8 @@ function parseCurriculumReport(rows: Cell[][], fileName: string): GradeSet {
   [...byStudent].forEach(([id, list], i) => {
     const sems = [...new Set(list.map((x) => x.sem))].sort();
     for (const x of list) raw.push({
-      student: `Estudante #${String(i + 1).padStart(3, "0")}`, masked: `•••${id.slice(-3)}`,
+      student: identify ? identify(id) : `Estudante #${String(i + 1).padStart(3, "0")}`, masked: identify ? "—" : `•••${id.slice(-3)}`,
+      ...(identify ? { semester: x.sem } : {}),
       period: String(Math.min(sems.indexOf(x.sem) + 1, 12)), discipline: x.discipline,
       kind: kindFromDiscipline(x.discipline), grade: x.grade > 10 ? +(x.grade / 10).toFixed(2) : x.grade,
     });

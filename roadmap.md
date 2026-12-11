@@ -6,3 +6,7 @@
 - [x] Área própria para importar questões das provas, separada das ementas
 - [x] Separar cadernos por 2024, 2025 e 2026 e verificar a seleção correta na análise
 - [x] Ler relatório DATAPUC Definição de Currículo (.ods) na aba de notas
+- [ ] Área administrativa protegida para importação e arquivo persistente anonimizado
+- [ ] Reenvio incremental: manter iguais, substituir alterados e acrescentar novos
+- [ ] Definir administradores autorizados (aguarda e-mails da coordenação)
+- [ ] Acesso sem perfis: três chaves individuais para administração, coordenação e colegiado
